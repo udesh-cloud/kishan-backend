@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { HackathonProvider } from "@/lib/HackathonContext";
 
 export const metadata: Metadata = {
   title: "HackOnX - India's Multi-State HPC Hackathon",
@@ -20,7 +21,9 @@ export default function RootLayout({
         />
       </head>
       <body className="antialiased">
-        {children}
+        <HackathonProvider>
+          {children}
+        </HackathonProvider>
       </body>
     </html>
   );

@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { getInternalLeaderboard } from "../services/admin/admin.service"; // Reuse service function
+import {supabase} from "../lib/supabaseClient";
 
 // ------------------------------------------------------------------
 // GET /api/public/leaderboard (Public, Unauthenticated Endpoint)
@@ -28,4 +29,29 @@ export const getPublicLeaderboardController = async (req: Request, res: Response
         console.error("Controller Error [getPublicLeaderboardController]:", error.message);
         return res.status(500).json({ message: "Server Error", details: error.message });
     }
+};
+
+
+// 1. Get List of Active Hackathons
+export const getActiveHackathonsController = async (req: Request, res: Response) => {
+  try {
+    // We only want events that are currently 'active' and whose submission deadline has NOT passed.
+    const { data, error } = await supabase
+      .from('Hackathons')
+      .select('id, name, slug, max_team_size, submission_deadline, status')
+      .eq('status', 'active')
+      .gte('submission_deadline', new Date().toISOString()) // Only future deadlines
+      .order('submission_deadline', { ascending: true });
+
+    if (error) throw error;
+
+    return res.status(200).json({
+      message: "Active hackathons retrieved successfully.",
+      hackathons: data
+    });
+
+  } catch (error: any) {
+    console.error("Get Active Hackathons Error:", error.message);
+    return res.status(500).json({ message: "Failed to retrieve hackathons" });
+  }
 };

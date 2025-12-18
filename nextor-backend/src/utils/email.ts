@@ -12,19 +12,6 @@ const transporter = nodemailer.createTransport({
     user: process.env.SMTP_USER!,
     pass: process.env.SMTP_PASS!,
   },
-  // Add connection timeout
-  connectionTimeout: 10000,
-  greetingTimeout: 10000,
-  socketTimeout: 10000,
-});
-
-// Verify connection on startup
-transporter.verify(function (error, success) {
-  if (error) {
-    console.error("❌ SMTP Connection Error:", error.message);
-  } else {
-    console.log("✅ SMTP Server is ready to send emails");
-  }
 });
 
 interface SendEmailOptions {
@@ -41,33 +28,17 @@ export const sendEmail = async ({
   text,
 }: SendEmailOptions) => {
   try {
-    // Verify transporter configuration
-    if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-      throw new Error("SMTP configuration is missing. Check your .env file.");
-    }
-
     const info = await transporter.sendMail({
-      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
+      from: process.env.EMAIL_FROM!,
       to,
       subject,
       html,
-      text: text || html.replace(/<[^>]*>/g, ''), // Fallback to plain text if not provided
+      text,
     });
-    
-    console.log("✅ Email sent successfully:", {
-      messageId: info.messageId,
-      to: to,
-      subject: subject,
-    });
+    console.log("Email sent successfully:", info.messageId);
     return info;
   } catch (error: any) {
-    console.error("❌ Email sending failed:", {
-      error: error.message,
-      to: to,
-      subject: subject,
-      code: error.code,
-      response: error.response,
-    });
+    console.error("❌ Email sending failed:", error.message);
     throw error;
   }
 };

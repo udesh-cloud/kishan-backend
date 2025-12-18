@@ -11,12 +11,13 @@ interface SubmissionData {
 // 1. CREATE SUBMISSION (Initial Draft)
 
 // Creates the initial submission record for a team, setting the status to 'draft'.
-export const createSubmission = async (data: SubmissionData): Promise<any> => {
+export const createSubmission = async (data: SubmissionData, hackathonId: string): Promise<any> => {
     // 1. Check if a submission already exists (optional, but prevents clutter)
     const { data: existingSubmission } = await supabase
         .from("Submissions")
         .select("id")
         .eq("team_id", data.teamId)
+        .eq("hackathon_id", hackathonId)
         .eq("status", "draft")
         .maybeSingle();
 
@@ -32,6 +33,7 @@ export const createSubmission = async (data: SubmissionData): Promise<any> => {
                 created_at: new Date().toISOString() // update timestamp
             })
             .eq("id", existingSubmission.id)
+            .eq("hackathon_id", hackathonId)
             .select()
             .single();
         
@@ -44,6 +46,7 @@ export const createSubmission = async (data: SubmissionData): Promise<any> => {
         .from("Submissions")
         .insert({
             team_id: data.teamId,
+            hackathon_id: hackathonId,
             title: data.title,
             description: data.description,
             repo_url: data.repoUrl,
@@ -61,7 +64,7 @@ export const createSubmission = async (data: SubmissionData): Promise<any> => {
 // 2. GET SUBMISSION BY ID
 // Retrieves a submission by its ID. Used by participants (to view) and judges/admins.
 
-export const getSubmissionById = async (submissionId: string): Promise<any> => {
+export const getSubmissionById = async (submissionId: string, hackathonId: string): Promise<any> => {
     const { data: submission, error } = await supabase
         .from("Submissions")
         .select(`
@@ -77,6 +80,7 @@ export const getSubmissionById = async (submissionId: string): Promise<any> => {
             )
         `)
         .eq("id", submissionId)
+        .eq("hackathon_id", hackathonId)
         .maybeSingle();
 
     if (error) {
@@ -99,7 +103,7 @@ interface SubmissionUpdateData {
     zipStoragePath?: string;
 }
 
-export const updateSubmissionDetails = async (submissionId: string, teamId: string, updates: SubmissionUpdateData): Promise<any> => {
+export const updateSubmissionDetails = async (submissionId: string, teamId: string, updates: SubmissionUpdateData, hackathonId: string): Promise<any> => {
     // Prevent updating 'submitted_at' or 'status' via this general endpoint
     const validUpdates = {
         title: updates.title,
@@ -113,6 +117,7 @@ export const updateSubmissionDetails = async (submissionId: string, teamId: stri
         .update(validUpdates)
         .eq("id", submissionId)
         .eq("team_id", teamId) // Ensure ownership
+        .eq("hackathon_id", hackathonId)
         .select()
         .single();
 

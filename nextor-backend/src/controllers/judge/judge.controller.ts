@@ -9,6 +9,7 @@ import { aggregateJudgeScores } from "../../services/admin/admin.service";
 export const getAssignedTeamsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         const judgeId = req.user!.id;
+        const hackathonId = (req as any).hackathonId;
         
         // 1. Pagination and Filtering logic (UNCOMMENTED AND EXTRACTED)
         // Default page is 1, default limit is 10.
@@ -17,7 +18,7 @@ export const getAssignedTeamsController = async (req: AuthenticatedRequest, res:
         
         // 2. Call Service with Pagination Parameters
         // The service MUST return both the paged teams and the total count.
-        const { teams, totalCount } = await getAssignedTeams(judgeId, page, limit);
+        const { teams, totalCount } = await getAssignedTeams(judgeId, page, limit, hackathonId);
  
         // 3. Calculate Pagination Metadata
         const totalPages = Math.ceil(totalCount / limit);
@@ -47,8 +48,9 @@ export const getJudgeDashboardController = async (req: AuthenticatedRequest, res
     try {
         const judgeId = req.user!.id;
 
+        const hackathonId = (req as any).hackathonId || undefined;
         // 1. Call Service to get counts
-        const summary = await getJudgeDashboardSummary(judgeId);
+        const summary = await getJudgeDashboardSummary(judgeId, hackathonId);
 
         // 2. Return Response
         return res.status(200).json({
@@ -76,13 +78,14 @@ export const getSubmissionForEvaluationController = async (req: AuthenticatedReq
     try {
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
+        const hackathonId = (req as any).hackathonId;
 
         if (!teamId) {
             return res.status(400).json({ message: "Team ID is required." });
         }
         
         // 1. Call Service (Performs assignment check and data fetch)
-        const submission = await getSubmissionForEvaluation(judgeId, teamId);
+        const submission = await getSubmissionForEvaluation(judgeId, teamId, hackathonId);
 
         if (!submission) {
              return res.status(404).json({ message: "No final submission found for this team." });
@@ -111,6 +114,7 @@ export const saveEvaluationDraftController = async (req: AuthenticatedRequest, r
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
         const payload = req.body;
+        const hackathonId = (req as any).hackathonId;
 
         if (!teamId) {
             return res.status(400).json({ message: "Team ID is required." });
@@ -118,14 +122,14 @@ export const saveEvaluationDraftController = async (req: AuthenticatedRequest, r
         
         // 1. Security Check: Verify Assignment & Get Submission ID
         // Reuse getSubmissionForEvaluation service logic to perform assignment check (403 error)
-        const submission = await getSubmissionForEvaluation(judgeId, teamId);
+        const submission = await getSubmissionForEvaluation(judgeId, teamId, hackathonId);
         
         if (!submission || submission.status !== 'submitted') {
             return res.status(400).json({ message: "Cannot draft evaluation: Team has not submitted a final project." });
         }
 
         // **NEW LOGIC: Fetch the required assignment_id**
-        const assignmentId = await getAssignmentId(judgeId, teamId); // <-- NEW CALL
+        const assignmentId = await getAssignmentId(judgeId, teamId, hackathonId); // <-- NEW CALL
 
         if (!assignmentId) {
              // This should be caught by getSubmissionForEvaluation, but acts as a safeguard
@@ -135,7 +139,7 @@ export const saveEvaluationDraftController = async (req: AuthenticatedRequest, r
         // 2. Data Validation: validateScoreRanges middleware handles range checks
 
         // 3. Call Service
-        const savedDraft = await saveEvaluationDraft(judgeId, teamId, submission.id, assignmentId, payload);
+        const savedDraft = await saveEvaluationDraft(judgeId, teamId, submission.id, assignmentId, payload, hackathonId);
 
         return res.status(200).json({
             message: "Evaluation draft saved successfully.",
@@ -156,9 +160,10 @@ export const getEvaluationDraftController = async (req: AuthenticatedRequest, re
     try {
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
+        const hackathonId = (req as any).hackathonId;
         
         // This implicitly performs an assignment check by only querying the judge's record.
-        const evaluation = await getEvaluationByTeamId(judgeId, teamId);
+        const evaluation = await getEvaluationByTeamId(judgeId, teamId, hackathonId);
 
         if (!evaluation) {
             // Return an empty template if no record exists
@@ -189,8 +194,9 @@ export const getEvaluationStatusController = async (req: AuthenticatedRequest, r
     try {
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
+        const hackathonId = (req as any).hackathonId;
         
-        const evaluation = await getEvaluationByTeamId(judgeId, teamId);
+        const evaluation = await getEvaluationByTeamId(judgeId, teamId, hackathonId);
 
         const status = evaluation ? evaluation.status : 'none';
         const isLocked = evaluation ? evaluation.is_locked_by_admin : false;
@@ -213,6 +219,7 @@ export const submitFinalEvaluationController = async (req: AuthenticatedRequest,
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
         const payload = req.body;
+        const hackathonId = (req as any).hackathonId;
 
         if (!teamId) {
             return res.status(400).json({ message: "Team ID is required." });
@@ -220,7 +227,7 @@ export const submitFinalEvaluationController = async (req: AuthenticatedRequest,
         
         // 1. Security Check: Verify Assignment & Get Submission ID
         // This reuse ensures assignment is checked and team has submitted.
-        const submission = await getSubmissionForEvaluation(judgeId, teamId);
+        const submission = await getSubmissionForEvaluation(judgeId, teamId, hackathonId);
         
         if (!submission || submission.status !== 'submitted') {
             return res.status(400).json({ message: "Cannot submit: Team has not submitted a final project." });
@@ -228,7 +235,7 @@ export const submitFinalEvaluationController = async (req: AuthenticatedRequest,
         
         // 2. Lock Check: Ensure evaluation is not already submitted (Idempotency check)
         // Although the service performs an update, we should prevent multiple submissions.
-        const existingEvaluation = await getEvaluationByTeamId(judgeId, teamId);
+        const existingEvaluation = await getEvaluationByTeamId(judgeId, teamId, hackathonId);
         if (existingEvaluation && existingEvaluation.status === 'submitted') {
              return res.status(400).json({ message: "Evaluation has already been submitted for this team." });
         }
@@ -236,11 +243,11 @@ export const submitFinalEvaluationController = async (req: AuthenticatedRequest,
         // 3. Data Validation: validateScoreRanges middleware handles range checks and required comments
         
         // 4. Call Service to finalize submission
-        const finalEvaluation = await submitFinalEvaluation(judgeId, teamId, submission.id, payload);
+        const finalEvaluation = await submitFinalEvaluation(judgeId, teamId, submission.id, payload, hackathonId);
 
         // Trigger aggregation so leaderboards update in near-real-time.
         try {
-            await aggregateJudgeScores();
+            await aggregateJudgeScores(hackathonId);
         } catch (aggErr: any) {
             console.error("Aggregation Error [submitFinalEvaluationController]:", aggErr?.message || aggErr);
             // Do not fail the submission if aggregation fails; it's a best-effort background step.
@@ -266,13 +273,14 @@ export const updateSubmittedEvaluationController = async (req: AuthenticatedRequ
         const judgeId = req.user!.id;
         const teamId = req.params.teamId;
         const payload = req.body;
+        const hackathonId = (req as any).hackathonId;
 
         if (!teamId) {
             return res.status(400).json({ message: "Team ID is required." });
         }
         
         // 1. Check if the evaluation is submitted and NOT locked
-        const existingEvaluation = await getEvaluationByTeamId(judgeId, teamId);
+        const existingEvaluation = await getEvaluationByTeamId(judgeId, teamId, hackathonId);
         
         if (!existingEvaluation || existingEvaluation.status !== 'submitted') {
             return res.status(400).json({ message: "Only submitted evaluations can be updated." });
@@ -286,7 +294,7 @@ export const updateSubmittedEvaluationController = async (req: AuthenticatedRequ
         // Note: We skip submission check here as the update is only for scores/comments.
         
         // 3. Call Service
-        const updatedEvaluation = await updateSubmittedEvaluation(judgeId, teamId, payload);
+        const updatedEvaluation = await updateSubmittedEvaluation(judgeId, teamId, payload, hackathonId);
 
         return res.status(200).json({
             message: "Submitted evaluation updated successfully.",
@@ -306,9 +314,10 @@ export const updateSubmittedEvaluationController = async (req: AuthenticatedRequ
 export const getMyReviewsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         const judgeId = req.user!.id;
+        const hackathonId = (req as any).hackathonId;
 
         // 1. Call Service
-        const reviews = await getMyReviews(judgeId);
+        const reviews = await getMyReviews(judgeId, hackathonId);
 
         // 2. Return Response
         return res.status(200).json({

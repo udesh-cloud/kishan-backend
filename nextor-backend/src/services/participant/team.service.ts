@@ -7,7 +7,6 @@ interface TeamMemberProfile {
     id: string;
     email: string;
     role: Role;
-    is_verified: boolean;
     Profiles: {
         first_name: string;
         last_name: string;
@@ -23,7 +22,7 @@ export const getTeamMembers = async (teamId: string): Promise<TeamMemberProfile[
         .from("TeamMembers")
         .select(`
             user:Users (
-                id, email, role, is_verified,
+                id, email, role,
                 Profiles (first_name, last_name, avatar_url)
             )
         `)
@@ -109,49 +108,10 @@ export const inviteTeamMember = async (teamId: string, teamName: string, email: 
     await sendEmail({
       to: email,
       subject: `Invitation to join ${teamName} on HackOnX`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <div style="background: linear-gradient(135deg, #E9E3FF 0%, #E9FFE5 100%); padding: 30px; border-radius: 12px; text-align: center; margin-bottom: 20px;">
-            <h1 style="color: #5425FF; margin: 0; font-size: 28px;">Team Invitation</h1>
-          </div>
-          
-          <div style="background: #ffffff; padding: 30px; border-radius: 12px; border: 1px solid #e5e7eb;">
-            <p style="color: #374151; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-              Hello!
-            </p>
-            
-            <p style="color: #374151; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-              You have been invited to join the team <strong style="color: #5425FF;">${teamName}</strong> on HackOnX.
-            </p>
-            
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${inviteLink}" 
-                 style="display: inline-block; background: #5425FF; color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px;">
-                Accept Invitation
-              </a>
-            </div>
-            
-            <p style="color: #6b7280; font-size: 14px; line-height: 1.6; margin-top: 20px;">
-              Or copy and paste this link into your browser:
-            </p>
-            <p style="color: #5425FF; font-size: 12px; word-break: break-all; background: #f3f4f6; padding: 12px; border-radius: 6px; margin: 10px 0;">
-              ${inviteLink}
-            </p>
-            
-            <div style="background: #fef3c7; border-left: 4px solid #f59e0b; padding: 12px; margin-top: 20px; border-radius: 4px;">
-              <p style="color: #92400e; font-size: 13px; margin: 0;">
-                ⏰ <strong>Note:</strong> This invitation link expires in 48 hours.
-              </p>
-            </div>
-          </div>
-          
-          <div style="text-align: center; margin-top: 20px; color: #9ca3af; font-size: 12px;">
-            <p>If you didn't request this invitation, you can safely ignore this email.</p>
-            <p style="margin-top: 10px;">© HackOnX - India's Multi-State HPC Hackathon</p>
-          </div>
-        </div>
-      `,
-      text: `You have been invited to join the team ${teamName} on HackOnX.\n\nAccept the invitation by clicking this link: ${inviteLink}\n\nThis link expires in 48 hours.\n\nIf you didn't request this invitation, you can safely ignore this email.`,
+      html: `<p>You have been invited to join the team <strong>${teamName}</strong>.</p>
+             <p>Click the link below to accept:</p>
+             <a href="${inviteLink}">${inviteLink}</a>
+             <p>This link expires in 48 hours.</p>`,
     });
 };
 

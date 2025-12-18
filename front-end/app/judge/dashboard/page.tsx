@@ -4,10 +4,12 @@ import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getCurrentUser, getJudgeDashboard, getAssignedTeams, getMyReviews, logout } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export default function JudgeDashboardPage() {
   const router = useRouter();
+  const { activeHackathonId } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<any>(null);
@@ -28,6 +30,12 @@ export default function JudgeDashboardPage() {
         }
         if (me.user.role !== 'judge') {
           router.replace('/');
+          return;
+        }
+
+        // Check if hackathon is selected
+        if (!activeHackathonId) {
+          router.replace('/judge/events');
           return;
         }
 
@@ -71,7 +79,7 @@ export default function JudgeDashboardPage() {
     };
 
     loadData();
-  }, [router]);
+  }, [router, activeHackathonId]);
 
   const statsCards = useMemo(() => {
     if (!dashboard) return [];
@@ -273,6 +281,9 @@ export default function JudgeDashboardPage() {
           Judge Portal
         </div>
         <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+          <Link href="/judge/events" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
+            <span className="material-symbols-rounded text-lg">event</span> Switch Event
+          </Link>
           <Link
             href="/judge/dashboard"
             className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold"

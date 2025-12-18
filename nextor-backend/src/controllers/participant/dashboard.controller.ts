@@ -55,7 +55,8 @@ export const getParticipantDashboardController = async (req: AuthenticatedReques
         const teamData = await getTeamDataForDashboard(userId);
         
         // 2. Fetch Aggregated Notification/Announcement Summary
-        const notifications = await getRelevantNotifications(userId, userRole);
+        const hackathonId = (req as any).hackathonId;
+        const notifications = await getRelevantNotifications(userId, userRole, hackathonId);
         const unreadCount = notifications.filter((n: any) => !n.is_read).length;
 
         // 3. Define Deadlines (Placeholder for production config)

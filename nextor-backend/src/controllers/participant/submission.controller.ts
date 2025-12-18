@@ -50,11 +50,28 @@ export const handleSubmissionDraft = async (req: AuthenticatedRequest, res: Resp
         const { title, description, repoUrl } = req.body;
         const file = (req as any).file as Express.Multer.File | undefined; // Multer attached file
 
-        // --- NEW: Wall-Clock Deadline Check ---
-        if (await isDeadlinePassed()) {
-            return res.status(403).json({ 
-                message: "Action forbidden. The submission deadline has passed, and new drafts cannot be created or updated." 
-            });
+        const hackathonId = (req as any).hackathonId;
+
+        // --- DEADLINE CHECK: Prefer hackathon-specific deadline, fallback to global settings ---
+        if (hackathonId) {
+            const { data: hackathon } = await supabase.from('Hackathons').select('submission_deadline').eq('id', hackathonId).maybeSingle();
+            const deadline = hackathon?.submission_deadline;
+            if (deadline) {
+                const now = new Date();
+                const deadlineDate = new Date(deadline);
+                if (now > deadlineDate) {
+                    return res.status(403).json({ message: "Action forbidden. The submission deadline for this hackathon has passed." });
+                }
+            } else {
+                // Fallback to global deadline if hackathon-specific not set
+                if (await isDeadlinePassed()) {
+                    return res.status(403).json({ message: "Action forbidden. The submission deadline has passed." });
+                }
+            }
+        } else {
+            if (await isDeadlinePassed()) {
+                return res.status(403).json({ message: "Action forbidden. The submission deadline has passed." });
+            }
         }
 
         // A. Security Check: Use the consolidated helper
@@ -90,14 +107,15 @@ export const handleSubmissionDraft = async (req: AuthenticatedRequest, res: Resp
 
         // B. Call Service - Accessing the teamId string property
         const submissionData = {
-            teamId: details.teamId, // <-- FIXED: Accessing the string property
+            teamId: details.teamId, // <-- Accessing the string property
             title,
             description,
             repoUrl,
-            zipStoragePath 
+            zipStoragePath,
+            hackathonId
         };
 
-        const submission = await createSubmission(submissionData);
+        const submission = await createSubmission(submissionData, hackathonId);
 
         return res.status(201).json({ 
             message: "Submission draft saved successfully.", 
@@ -124,6 +142,7 @@ export const handleSubmissionDraft = async (req: AuthenticatedRequest, res: Resp
 export const finalizeSubmission = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         const userId = req.user!.id;
+        const hackathonId = (req as any).hackathonId;
         const submissionId = req.params.id;
 
         // A. Security Check: Find team and verify ownership / role
@@ -148,6 +167,7 @@ export const finalizeSubmission = async (req: AuthenticatedRequest, res: Respons
             })
             .eq("id", submissionId)
             .eq("team_id", details.teamId) // Ensure submission belongs to the user's team
+            .eq("hackathon_id", hackathonId)
             .select()
             .single();
 
@@ -179,7 +199,8 @@ export const getSubmissionDetails = async (req: AuthenticatedRequest, res: Respo
             return res.status(403).json({ message: "Forbidden. You must be an admin, judge, or team member." });
         }
         
-        const submission = await getSubmissionById(submissionId);
+        const hackathonId = (req as any).hackathonId;
+        const submission = await getSubmissionById(submissionId, hackathonId);
 
         if (!submission) {
             return res.status(404).json({ message: "Submission not found." });
@@ -220,10 +241,12 @@ export const updateSubmissionDetailsController = async (req: AuthenticatedReques
         }
 
         // B. Check Submission Status: Cannot edit finalized submissions
+        const hackathonId = (req as any).hackathonId;
         const { data: currentSubmission } = await supabase
             .from("Submissions")
             .select("status")
             .eq("id", submissionId)
+            .eq("hackathon_id", hackathonId)
             .single();
 
         if (currentSubmission?.status === 'submitted') {
@@ -231,7 +254,7 @@ export const updateSubmissionDetailsController = async (req: AuthenticatedReques
         }
         
         // C. Call Service
-        const updatedSubmission = await updateSubmissionDetails(submissionId, details.teamId, updates);
+        const updatedSubmission = await updateSubmissionDetails(submissionId, details.teamId, updates, hackathonId);
 
         return res.status(200).json({ 
             message: "Submission updated successfully.", 

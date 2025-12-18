@@ -6,9 +6,10 @@ import { getRelevantNotifications } from "../participant/notification.service";
  */
 // Update the function signature to include pagination parameters
 export const getAssignedTeams = async (
-    judgeId: string, 
-    page: number = 1, 
-    limit: number = 10 // Defaulting values for safety
+    judgeId: string,
+    page: number = 1,
+    limit: number = 10, // Defaulting values for safety
+    hackathonId?: string
 ): Promise<{ teams: any[], totalCount: number }> => {
     
     // 1. Calculate the OFFSET (skip)
@@ -16,7 +17,7 @@ export const getAssignedTeams = async (
 
     // 2. Join JudgeAssignments with Teams and Submissions
     // Request the total count using { count: 'exact' }
-    const { data, error, count: totalCount } = await supabase
+    const baseAssignmentsQuery = supabase
         .from("JudgeAssignments")
         .select(
             `
@@ -34,8 +35,10 @@ export const getAssignedTeams = async (
             `, 
             { count: 'exact' } // <-- CRITICAL: Requests the total count of matching rows
         )
-        .eq("judge_id", judgeId)
-        // --- PAGINATION APPLIED HERE ---
+    let assignmentsQuery: any = baseAssignmentsQuery.eq("judge_id", judgeId);
+    if (hackathonId) assignmentsQuery = assignmentsQuery.eq('hackathon_id', hackathonId);
+    // --- PAGINATION APPLIED HERE ---
+    const { data, error, count: totalCount } = await assignmentsQuery
         .range(offset, offset + limit - 1) // Apply the range: Supabase range is inclusive
         // -------------------------------
         .order('created_at', { ascending: false });
@@ -81,14 +84,14 @@ export const getAssignedTeams = async (
 /**
  * Fetches aggregated data for the Judge Dashboard.
  */
-export const getJudgeDashboardSummary = async (judgeId: string): Promise<any> => {
+export const getJudgeDashboardSummary = async (judgeId: string, hackathonId?: string): Promise<any> => {
     // 1. Get all assignments for the judge
-    const { teams: assignments } = await getAssignedTeams(judgeId);
+    const { teams: assignments } = await getAssignedTeams(judgeId, 1, 10, hackathonId);
 
     const userRole = 'judge';
 
     // We fetch all relevant announcements and include the read status via the service helper
-    const relevantNotifications = await getRelevantNotifications(judgeId, userRole);
+    const relevantNotifications = await getRelevantNotifications(judgeId, userRole, hackathonId);
 
     // Filter to find unread notifications
     const unreadNotifications = relevantNotifications.filter((n: any) => {
@@ -139,13 +142,15 @@ export const getJudgeDashboardSummary = async (judgeId: string): Promise<any> =>
  * Fetches the submitted project files/links for a specific team,
  * ONLY if the requesting judge is assigned to that team.
  */
-export const getSubmissionForEvaluation = async (judgeId: string, teamId: string): Promise<any> => {
+export const getSubmissionForEvaluation = async (judgeId: string, teamId: string, hackathonId?: string): Promise<any> => {
     // 1. Check Judge Assignment (CRITICAL SECURITY CHECK)
-    const { count, error: assignmentError } = await supabase
+    let assignmentQuery: any = supabase
         .from("JudgeAssignments")
         .select("*", { count: 'exact', head: true })
         .eq("judge_id", judgeId)
         .eq("team_id", teamId);
+    if (hackathonId) assignmentQuery = assignmentQuery.eq('hackathon_id', hackathonId);
+    const { count, error: assignmentError } = await assignmentQuery;
 
     if (assignmentError) {
         console.error("Assignment Check Error:", assignmentError.message);
@@ -159,7 +164,7 @@ export const getSubmissionForEvaluation = async (judgeId: string, teamId: string
     }
 
     // 2. Fetch the Submitted Submission Data
-    const { data: submissionData, error: submissionError } = await supabase
+    let submissionQuery: any = supabase
         .from("Submissions")
         .select(`
             id, 
@@ -170,7 +175,9 @@ export const getSubmissionForEvaluation = async (judgeId: string, teamId: string
             team_id
         `)
         .eq("team_id", teamId)
-        .eq("status", "submitted") // Only fetch finalized submissions
+        .eq("status", "submitted"); // Only fetch finalized submissions
+    if (hackathonId) submissionQuery = submissionQuery.eq('hackathon_id', hackathonId);
+    const { data: submissionData, error: submissionError } = await submissionQuery
         .order('submitted_at', { ascending: false })
         .limit(1)
         .single(); // Use single since we limit(1)
@@ -188,11 +195,12 @@ export const getSubmissionForEvaluation = async (judgeId: string, teamId: string
  * Saves or updates an evaluation draft using UPSERT.
  */
 export const saveEvaluationDraft = async (
-    judgeId: string, 
-    teamId: string, 
+    judgeId: string,
+    teamId: string,
     submissionId: string,
-    assignmentId: string, 
-    payload: any
+    assignmentId: string,
+    payload: any,
+    hackathonId?: string
 ): Promise<any> => {
     // 1. Prepare data for UPSERT
     // We rely on the controller to handle assignment and validation checks.
@@ -201,6 +209,7 @@ export const saveEvaluationDraft = async (
         team_id: teamId,
         submission_id: submissionId,
         assignment_id: assignmentId,
+        hackathon_id: hackathonId || null,
         
         // Scores (Map directly to the new database columns)
         score_innovation: payload.score_innovation,
@@ -239,13 +248,14 @@ export const saveEvaluationDraft = async (
  * Retrieves the JudgeAssignment ID for a specific judge/team combination.
  * This ID is needed for the Evaluations table.
  */
-export const getAssignmentId = async (judgeId: string, teamId: string): Promise<string | null> => {
-    const { data, error } = await supabase
+export const getAssignmentId = async (judgeId: string, teamId: string, hackathonId?: string): Promise<string | null> => {
+    let assignmentIdQuery: any = supabase
         .from("JudgeAssignments")
         .select("id")
         .eq("judge_id", judgeId)
-        .eq("team_id", teamId)
-        .maybeSingle();
+        .eq("team_id", teamId);
+    if (hackathonId) assignmentIdQuery = assignmentIdQuery.eq('hackathon_id', hackathonId);
+    const { data, error } = await assignmentIdQuery.maybeSingle();
 
     if (error) {
         console.error("Service Error [getAssignmentId]:", error.message);
@@ -259,17 +269,18 @@ export const getAssignmentId = async (judgeId: string, teamId: string): Promise<
 /**
  * Retrieves a judge's evaluation record (draft or submitted) for a specific team.
  */
-export const getEvaluationByTeamId = async (judgeId: string, teamId: string): Promise<any> => {
+export const getEvaluationByTeamId = async (judgeId: string, teamId: string, hackathonId?: string): Promise<any> => {
     // We already checked assignment in previous steps, so we just fetch the record.
-    const { data, error } = await supabase
+    let evalQuery: any = supabase
         .from("Evaluations")
         .select(`
             id, status, comments, submitted_at, is_locked_by_admin, 
             score_innovation, score_feasibility, score_execution, score_presentation
         `)
         .eq("judge_id", judgeId)
-        .eq("team_id", teamId)
-        .maybeSingle();
+        .eq("team_id", teamId);
+    if (hackathonId) evalQuery = evalQuery.eq('hackathon_id', hackathonId);
+    const { data, error } = await evalQuery.maybeSingle();
 
     if (error) {
         console.error("Service Error [getEvaluationByTeamId]:", error.message);
@@ -288,6 +299,8 @@ export const submitFinalEvaluation = async (
     teamId: string, 
     submissionId: string, // Needed to ensure we are submitting against a valid record
     payload: any
+    ,
+    hackathonId?: string
 ): Promise<any> => {
     // 1. Prepare data for update
     const submissionData = {
@@ -303,11 +316,13 @@ export const submitFinalEvaluation = async (
     };
     
     // 2. Perform UPDATE based on unique key
-    const { data: evaluation, error } = await supabase
+    let submitQuery: any = supabase
         .from("Evaluations")
         .update(submissionData)
         .eq("judge_id", judgeId)
-        .eq("team_id", teamId)
+        .eq("team_id", teamId);
+    if (hackathonId) submitQuery = submitQuery.eq('hackathon_id', hackathonId);
+    const { data: evaluation, error } = await submitQuery
         .select()
         .single();
 
@@ -327,6 +342,8 @@ export const updateSubmittedEvaluation = async (
     judgeId: string, 
     teamId: string, 
     payload: any
+    ,
+    hackathonId?: string
 ): Promise<any> => {
     // 1. Prepare data for update (only scores and comments are updated)
     const updateData = {
@@ -339,12 +356,14 @@ export const updateSubmittedEvaluation = async (
     };
     
     // 2. Perform UPDATE based on unique key and ensure it's NOT locked
-    const { data: evaluation, error } = await supabase
+    let updateQuery: any = supabase
         .from("Evaluations")
         .update(updateData)
         .eq("judge_id", judgeId)
         .eq("team_id", teamId)
-        .eq("is_locked_by_admin", false) // CRITICAL: Only update if not locked
+        .eq("is_locked_by_admin", false); // CRITICAL: Only update if not locked
+    if (hackathonId) updateQuery = updateQuery.eq('hackathon_id', hackathonId);
+    const { data: evaluation, error } = await updateQuery
         .select()
         .single();
 
@@ -365,9 +384,9 @@ export const updateSubmittedEvaluation = async (
 /**
  * Lists all evaluations (drafts and submitted) created by the judge.
  */
-export const getMyReviews = async (judgeId: string): Promise<any> => {
+export const getMyReviews = async (judgeId: string, hackathonId?: string): Promise<any> => {
     // 1. Fetch Evaluations, joining to get the Team name and Submission status
-    const { data, error } = await supabase
+    let myReviewsQuery: any = supabase
         .from("Evaluations")
         .select(`
             id, status, submitted_at, updated_at, is_locked_by_admin,
@@ -380,7 +399,8 @@ export const getMyReviews = async (judgeId: string): Promise<any> => {
             )
         `)
         .eq("judge_id", judgeId)
-        .order('updated_at', { ascending: false }); // Show most recently modified first
+    if (hackathonId) myReviewsQuery = myReviewsQuery.eq('hackathon_id', hackathonId);
+    const { data, error } = await myReviewsQuery.order('updated_at', { ascending: false }); // Show most recently modified first
 
     if (error) {
         console.error("Service Error [getMyReviews]:", error.message);

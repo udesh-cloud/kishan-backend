@@ -2,6 +2,33 @@
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
+/**
+ * Get headers with automatic hackathon ID injection
+ * Reads from localStorage and adds x-hackathon-id header if available
+ */
+function getHeaders(additionalHeaders: HeadersInit = {}): HeadersInit {
+  const headers: Record<string, string> = {};
+  
+  // Add any additional headers
+  if (typeof additionalHeaders === 'object') {
+    Object.entries(additionalHeaders).forEach(([key, value]) => {
+      if (typeof value === 'string') {
+        headers[key] = value;
+      }
+    });
+  }
+  
+  // Inject hackathon ID from localStorage if available
+  if (typeof window !== 'undefined') {
+    const hackathonId = localStorage.getItem('nextor_active_hackathon_id');
+    if (hackathonId) {
+      headers['x-hackathon-id'] = hackathonId;
+    }
+  }
+  
+  return headers;
+}
+
 export interface SignupData {
   firstName: string;
   lastName: string;
@@ -172,11 +199,32 @@ export async function getCurrentUser(): Promise<AuthResponse> {
   }
 }
 
+// ---------- Public APIs ----------
+
+/**
+ * Get list of active hackathons (public endpoint, no auth required)
+ */
+export async function getActiveHackathons(): Promise<{ hackathons?: any[]; message?: string; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/public/hackathons/active`, {
+      method: 'GET',
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to load hackathons', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
 // ---------- Participant APIs ----------
 
 export async function getParticipantDashboard() {
   const response = await fetch(`${API_BASE_URL}/api/participant/dashboard`, {
     method: 'GET',
+    headers: getHeaders(),
     credentials: 'include',
   });
   const result = await response.json();
@@ -262,10 +310,31 @@ export async function updateEmailPreferences(allowMarketingEmails: boolean): Pro
 
 // ---------- Judge API Functions ----------
 
+/**
+ * Get list of events where the judge is assigned (Judge-specific)
+ */
+export async function getJudgeEvents(): Promise<{ events?: any[]; message?: string; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/judge/events`, {
+      method: 'GET',
+      headers: getHeaders(),
+      credentials: 'include',
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to load judge events', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
 export async function getJudgeDashboard(): Promise<{ message: string; dashboard?: any; error?: string }> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/dashboard`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -282,6 +351,7 @@ export async function getAssignedTeams(page: number = 1, limit: number = 10): Pr
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/assignments?page=${page}&limit=${limit}`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -379,9 +449,7 @@ export async function submitFinalEvaluation(teamId: string, data: {
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/evaluation/${teamId}/submit`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(data),
     });
@@ -439,10 +507,55 @@ export async function getEvaluationStatus(teamId: string): Promise<{ message: st
 
 // ---------- Admin API Functions ----------
 
+/**
+ * Get hackathons created by the admin
+ */
+export async function getMyHackathons(): Promise<{ hackathons?: any[]; message?: string; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/admin/hackathons/my-hackathons`, {
+      method: 'GET',
+      headers: getHeaders(),
+      credentials: 'include',
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to load hackathons', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
+/**
+ * Create a new hackathon (Admin only)
+ */
+export async function createHackathon(data: {
+  name: string;
+  submission_deadline: string;
+  max_team_size: number;
+}): Promise<{ message: string; hackathon?: any; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/admin/hackathons`, {
+      method: 'POST',
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to create hackathon', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
 export async function adminCreateJudge(data: { email: string; firstName: string; lastName: string }) {
   const response = await fetch(`${API_BASE_URL}/api/admin/judge`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(data),
   });
@@ -454,6 +567,7 @@ export async function adminCreateJudge(data: { email: string; firstName: string;
 export async function adminGetJudges(page: number = 1, limit: number = 10) {
   const response = await fetch(`${API_BASE_URL}/api/admin/judges?page=${page}&limit=${limit}`, {
     method: 'GET',
+    headers: getHeaders(),
     credentials: 'include',
   });
   const result = await response.json();
@@ -464,7 +578,7 @@ export async function adminGetJudges(page: number = 1, limit: number = 10) {
 export async function adminUpdateJudge(judgeId: string, data: any) {
   const response = await fetch(`${API_BASE_URL}/api/admin/judge/${judgeId}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(data),
   });
@@ -476,6 +590,7 @@ export async function adminUpdateJudge(judgeId: string, data: any) {
 export async function adminDeleteJudge(judgeId: string, type: 'soft' | 'hard' = 'soft') {
   const response = await fetch(`${API_BASE_URL}/api/admin/judge/${judgeId}?type=${type}`, {
     method: 'DELETE',
+    headers: getHeaders(),
     credentials: 'include',
   });
   const result = await response.json();
@@ -489,14 +604,14 @@ export async function adminGetTeams(page: number = 1, limit: number = 10, opts?:
   params.set('limit', String(limit));
   if (opts?.status) params.set('status', opts.status);
   if (opts?.search) params.set('search', opts.search);
-  const response = await fetch(`${API_BASE_URL}/api/admin/teams?${params.toString()}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/teams?${params.toString()}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load teams');
   return result;
 }
 
 export async function adminGetTeam(teamId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/team/${teamId}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/team/${teamId}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load team');
   return result;
@@ -505,7 +620,7 @@ export async function adminGetTeam(teamId: string) {
 export async function adminUpdateTeam(teamId: string, data: any) {
   const response = await fetch(`${API_BASE_URL}/api/admin/team/${teamId}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(data),
   });
@@ -517,7 +632,7 @@ export async function adminUpdateTeam(teamId: string, data: any) {
 export async function adminVerifyTeam(teamId: string, action: 'approve' | 'reject') {
   const response = await fetch(`${API_BASE_URL}/api/admin/team/${teamId}/verify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({ action }),
   });
@@ -527,7 +642,7 @@ export async function adminVerifyTeam(teamId: string, action: 'approve' | 'rejec
 }
 
 export async function adminGetJudgeAssignments() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/judge-assignments`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/judge-assignments`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load judge assignments');
   return result;
@@ -536,7 +651,7 @@ export async function adminGetJudgeAssignments() {
 export async function adminAssignTeams(assignments: { judgeId: string; teamId: string }[]) {
   const response = await fetch(`${API_BASE_URL}/api/admin/assignments/assign`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({ assignments }),
   });
@@ -548,7 +663,7 @@ export async function adminAssignTeams(assignments: { judgeId: string; teamId: s
 export async function adminReassignTeam(payload: { teamId: string; oldJudgeId: string; newJudgeId: string }) {
   const response = await fetch(`${API_BASE_URL}/api/admin/assignments/reassign`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(payload),
   });
@@ -558,7 +673,7 @@ export async function adminReassignTeam(payload: { teamId: string; oldJudgeId: s
 }
 
 export async function adminAutoBalance() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/assignments/auto-balance`, { method: 'POST', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/assignments/auto-balance`, { method: 'POST', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to auto-balance');
   return result;
@@ -569,14 +684,14 @@ export async function adminGetSubmissions(page: number = 1, limit: number = 10, 
   params.set('page', String(page));
   params.set('limit', String(limit));
   if (opts?.status) params.set('status', opts.status);
-  const response = await fetch(`${API_BASE_URL}/api/admin/submissions?${params.toString()}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/submissions?${params.toString()}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load submissions');
   return result;
 }
 
 export async function adminGetSubmissionDetail(submissionId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load submission');
   return result;
@@ -585,7 +700,7 @@ export async function adminGetSubmissionDetail(submissionId: string) {
 export async function adminChangeSubmissionStatus(submissionId: string, data: { newStatus: string; adminNote?: string }) {
   const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}/status`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(data),
   });
@@ -595,21 +710,21 @@ export async function adminChangeSubmissionStatus(submissionId: string, data: { 
 }
 
 export async function adminGetSubmissionDownloadUrl(submissionId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}/download`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}/download`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to get download URL');
   return result;
 }
 
 export async function adminAggregateScores() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/scores/aggregate`, { method: 'POST', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/scores/aggregate`, { method: 'POST', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to aggregate scores');
   return result;
 }
 
 export async function adminComputeLeaderboard() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/scores/compute-leaderboard`, { method: 'POST', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/scores/compute-leaderboard`, { method: 'POST', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to compute leaderboard');
   return result;
@@ -617,7 +732,7 @@ export async function adminComputeLeaderboard() {
 
 export async function adminGetLeaderboard(isPublished?: boolean) {
   const q = typeof isPublished === 'boolean' ? `?isPublished=${String(isPublished)}` : '';
-  const response = await fetch(`${API_BASE_URL}/api/admin/leaderboard${q}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/leaderboard${q}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load leaderboard');
   return result;
@@ -626,7 +741,7 @@ export async function adminGetLeaderboard(isPublished?: boolean) {
 export async function adminPublishLeaderboardToggle(shouldPublish: boolean) {
   const response = await fetch(`${API_BASE_URL}/api/admin/leaderboard/publish`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({ shouldPublish }),
   });
@@ -638,7 +753,7 @@ export async function adminPublishLeaderboardToggle(shouldPublish: boolean) {
 export async function adminCreateAnnouncement(data: { title: string; content: string; targetCriteria?: any; scheduledAt?: string }) {
   const response = await fetch(`${API_BASE_URL}/api/admin/announcements`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(data),
   });
@@ -650,7 +765,7 @@ export async function adminCreateAnnouncement(data: { title: string; content: st
 export async function adminSendAnnouncementNow(announcementId: string) {
   const response = await fetch(`${API_BASE_URL}/api/admin/announcements/send`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({ announcementId }),
   });
@@ -662,7 +777,7 @@ export async function adminSendAnnouncementNow(announcementId: string) {
 export async function adminScheduleAnnouncement(announcementId: string, scheduledAt: string) {
   const response = await fetch(`${API_BASE_URL}/api/admin/announcements/schedule`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({ announcementId, scheduledAt }),
   });
@@ -672,7 +787,7 @@ export async function adminScheduleAnnouncement(announcementId: string, schedule
 }
 
 export async function adminGetAnnouncements(page: number = 1, limit: number = 10) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/announcements?page=${page}&limit=${limit}`, { method: 'GET', credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/admin/announcements?page=${page}&limit=${limit}`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to load announcements');
   return result;
@@ -712,9 +827,7 @@ export async function createTeam(name: string): Promise<{ message: string; team?
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ name }),
     });

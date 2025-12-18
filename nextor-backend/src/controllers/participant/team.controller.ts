@@ -1,4 +1,4 @@
-import { Request, Response } from "express";
+import { Response } from "express";
 import crypto from "crypto";
 import { supabase } from "../../lib/supabaseClient";
 import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
@@ -10,7 +10,10 @@ import { getTeamMembers, removeTeamMember, inviteTeamMember, updateTeamDetails }
 export const createTeam = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
     const userId = req.user!.id;
-    const { name } = req.body;
+        const { name } = req.body;
+        const hackathonId = (req as any).hackathonId || (req.body?.hackathonId as string) || (req.query?.hackathonId as string) || (req.headers['x-hackathon-id'] as string) || undefined;
+
+        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide as query param, request body, or x-hackathon-id header." });
 
     if (!name) return res.status(400).json({ message: "Team name is required" });
 
@@ -28,18 +31,19 @@ export const createTeam = async (req: AuthenticatedRequest, res: Response): Prom
     // B. Generate unique Join Code (6 characters)
     const joinCode = crypto.randomBytes(3).toString("hex").toUpperCase();
 
-    // C. Create the Team
-    const { data: teamData, error: teamError } = await supabase
-      .from("Teams")
-      .insert([
-        {
-          name,
-          join_code: joinCode,
-          leader_id: userId,
-        },
-      ])
-      .select()
-      .single();
+        // C. Create the Team (persist hackathon context)
+        const { data: teamData, error: teamError } = await supabase
+            .from("Teams")
+            .insert([
+                {
+                    name,
+                    join_code: joinCode,
+                    leader_id: userId,
+                    hackathon_id: hackathonId,
+                },
+            ])
+            .select()
+            .single();
 
     if (teamError) {
         // Handle unique name constraint
@@ -204,12 +208,11 @@ export const sendNewInvite = async (req: AuthenticatedRequest, res: Response): P
           .from("TeamMembers")
           .select("*", { count: 'exact', head: true })
           .eq("team_id", team.id);
-        
+
         // C. Call the service function (Service handles max size check and DB insert)
         await inviteTeamMember(team.id, team.name, email, count || 0);
 
         return res.status(200).json({ message: `Invitation sent to ${email}` });
-
     } catch (error: any) {
         // Handle custom service errors gracefully
         if (error.message.includes("Team is already full") || error.message.includes("pending invite")) {
@@ -241,10 +244,14 @@ export const acceptInvite = async (req: AuthenticatedRequest, res: Response): Pr
     if (invite.status !== 'pending') return res.status(409).json({ message: "Invite already accepted or used." });
     if (new Date(invite.expires_at) < new Date()) return res.status(410).json({ message: "Invitation expired." });
 
+        // Validate hackathon scope for this acceptance
+        const hackathonId = (req as any).hackathonId || (req.body?.hackathonId as string) || (req.query?.hackathonId as string) || (req.headers['x-hackathon-id'] as string) || undefined;
+        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide as query param, request body, or x-hackathon-id header." });
+
     // B. Check if Team is full
     const { data: team, error: teamError } = await supabase
         .from("Teams")
-        .select("is_finalized, name")
+        .select("is_finalized, name, hackathon_id")
         .eq("id", invite.team_id)
         .single();
     
@@ -253,10 +260,15 @@ export const acceptInvite = async (req: AuthenticatedRequest, res: Response): Pr
         return res.status(404).json({ message: "Team associated with this invite not found." });
     }
 
+        // Ensure the invitation is for the same hackathon the user is scoped to
+        if (team.hackathon_id !== hackathonId) {
+            return res.status(403).json({ message: "Forbidden. This invitation does not belong to the requested hackathon." });
+        }
+
     if (team.is_finalized) return res.status(409).json({ message: "Team is full." });
 
     // C. Check if User is already in a team
-    const { data: existing } = await supabase.from("TeamMembers").select("team_id").eq("user_id", userId).single();
+    const { data: existing } = await supabase.from("TeamMembers").select("team_id").eq("user_id", userId).maybeSingle();
     if (existing) return res.status(409).json({ message: "You are already in a team." });
 
     // D. Add User to Team
@@ -367,209 +379,6 @@ export const getAllTeamMembers = async (req: AuthenticatedRequest, res: Response
     }
 };
 
-// ------------------------------------------------------------------
-// 8. GET MY TEAM MEMBERS (GET /api/teams/me/members)
-// ------------------------------------------------------------------
-export const getMyTeamMembers = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
-    try {
-        const userId = req.user!.id;
-
-        // Find the user's team
-        const { data: membership, error: memError } = await supabase
-            .from("TeamMembers")
-            .select("team_id")
-            .eq("user_id", userId)
-            .maybeSingle();
-
-        if (memError) throw memError;
-        if (!membership) {
-            return res.status(404).json({ message: "You do not belong to a team." });
-        }
-
-        // Get all team members
-        const members = await getTeamMembers(membership.team_id);
-
-        return res.status(200).json({ members });
-    } catch (error: any) {
-        console.error("Get My Team Members Error:", error.message);
-        return res.status(500).json({ message: "Server Error", error: error.message });
-    }
-};
-
-// ------------------------------------------------------------------
-// 8.5. GET PENDING INVITATIONS (GET /api/teams/me/pending-invites)
-// Get all pending invitations for the user's team
-// ------------------------------------------------------------------
-export const getPendingInvitations = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
-    try {
-        const userId = req.user!.id;
-
-        // Find the user's team
-        const { data: membership, error: memError } = await supabase
-            .from("TeamMembers")
-            .select("team_id")
-            .eq("user_id", userId)
-            .maybeSingle();
-
-        if (memError) throw memError;
-        if (!membership) {
-            return res.status(404).json({ message: "You do not belong to a team." });
-        }
-
-        // Get all pending invitations for this team
-        const { data: invitations, error: inviteError } = await supabase
-            .from("TeamInvitations")
-            .select("id, email, created_at, expires_at")
-            .eq("team_id", membership.team_id)
-            .eq("status", "pending")
-            .gt("expires_at", new Date().toISOString()); // Only non-expired invites
-
-        if (inviteError) throw inviteError;
-
-        return res.status(200).json({ invitations: invitations || [] });
-    } catch (error: any) {
-        console.error("Get Pending Invitations Error:", error.message);
-        return res.status(500).json({ message: "Server Error", error: error.message });
-    }
-};
-
-// ------------------------------------------------------------------
-// 9. CHECK INVITE AND USER STATUS (GET /api/teams/invite/check/:token)
-// Public endpoint to check if invite is valid and if user exists
-// ------------------------------------------------------------------
-export const checkInviteStatus = async (req: Request, res: Response): Promise<any> => {
-  try {
-    const { token } = req.params;
-
-    if (!token) {
-      return res.status(400).json({ message: "Invitation token is required" });
-    }
-
-    // A. Validate Token and get invite details
-    const { data: invite, error: inviteError } = await supabase
-      .from("TeamInvitations")
-      .select("email, status, expires_at, team_id")
-      .eq("token", token)
-      .single();
-
-    if (inviteError || !invite) {
-      return res.status(404).json({ message: "Invalid invitation token." });
-    }
-
-    if (invite.status !== 'pending') {
-      return res.status(409).json({ message: "Invite already accepted or used." });
-    }
-
-    if (new Date(invite.expires_at) < new Date()) {
-      return res.status(410).json({ message: "Invitation expired." });
-    }
-
-    // B. Check if user with this email exists
-    const { data: user, error: userError } = await supabase
-      .from("Users")
-      .select("id, email")
-      .eq("email", invite.email)
-      .maybeSingle();
-
-    if (userError) {
-      console.error("Error checking user:", userError);
-      return res.status(500).json({ message: "Server error checking user status." });
-    }
-
-    return res.status(200).json({
-      valid: true,
-      email: invite.email,
-      userExists: !!user,
-      userId: user?.id || null,
-    });
-
-  } catch (error: any) {
-    console.error("Check Invite Status Error:", error.message);
-    return res.status(500).json({ message: "Server Error", error: error.message });
-  }
-};
-
-// 10. REMOVE MEMBER BY MEMBER ID (DELETE /api/teams/member/:memberId)
-// ------------------------------------------------------------------
-export const removeMemberById = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
-    try {
-        const MIN_MEMBERS = 2;
-        const { memberId } = req.params;
-        const requestingUserId = req.user!.id;
-
-        // Find the team the requesting user belongs to
-        const { data: userMembership, error: userMemError } = await supabase
-            .from("TeamMembers")
-            .select("team_id")
-            .eq("user_id", requestingUserId)
-            .maybeSingle();
-
-        if (userMemError) throw userMemError;
-        if (!userMembership) {
-            return res.status(404).json({ message: "You do not belong to a team." });
-        }
-
-        const teamId = userMembership.team_id;
-
-        // Check if deadline passed
-        const { data: settings } = await supabase
-            .from("Settings")
-            .select("submission_deadline")
-            .single();
-
-        if (settings?.submission_deadline) {
-            const deadline = new Date(settings.submission_deadline);
-            const now = new Date();
-            if (now > deadline) {
-                return res.status(403).json({ 
-                    message: "Action forbidden. The submission deadline has passed; team composition is locked." 
-                });
-            }
-        }
-
-        // Security Check: Ensure requester is the Leader
-        const { data: team } = await supabase.from("Teams").select("leader_id").eq("id", teamId).single();
-        if (!team || team.leader_id !== requestingUserId) {
-            return res.status(403).json({ message: "Forbidden. Only the Team Leader can remove members." });
-        }
-        
-        // Prevent Leader from removing themselves
-        if (memberId === requestingUserId) {
-            return res.status(400).json({ message: "You cannot remove yourself as the leader. Transfer leadership first." });
-        }
-
-        // Check minimum member count
-        const { count } = await supabase
-            .from("TeamMembers")
-            .select("*", { count: 'exact', head: true })
-            .eq("team_id", teamId);
-
-        if (count && count <= MIN_MEMBERS) {
-            return res.status(400).json({ message: `Cannot remove member. Minimum team size of ${MIN_MEMBERS} required.` });
-        }
-
-        // Remove the member
-        const { error: removeError } = await supabase
-            .from("TeamMembers")
-            .delete()
-            .eq("team_id", teamId)
-            .eq("user_id", memberId);
-
-        if (removeError) {
-            throw removeError;
-        }
-
-        return res.status(200).json({ message: "Member removed successfully." });
-
-    } catch (error: any) {
-        console.error("Controller Error [removeMemberById]:", error.message);
-        if (error.message.includes("Member not found")) {
-            return res.status(404).json({ message: error.message });
-        }
-        return res.status(500).json({ message: "Server Error", error: error.message });
-    }
-};
-
 // 9. PATCH /api/team/update (Update Team Details)
 export const updateTeamDetailsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
@@ -632,11 +441,7 @@ export const getTeamDetailsController = async (req: AuthenticatedRequest, res: R
         const { data: team, error: teamError } = await supabase
             .from("Teams")
             .select(`
-                id, name, join_code, leader_id, is_finalized, verification_status,
-                leader:Users!leader_id (
-                    id, email, role,
-                    Profiles (first_name, last_name, avatar_url)
-                ),
+                id, name, leader_id, verification_status, 
                 members:TeamMembers (
                     user:Users (
                         id, email, role,

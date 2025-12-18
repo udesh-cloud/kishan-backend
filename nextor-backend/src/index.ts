@@ -14,6 +14,8 @@ import judgeRoutes from './routes/judge/judge.routes';
 import adminRoutes from './routes/admin/admin.routes';
 import publicRoutes from './routes/public.routes';
 import { startAnnouncementScheduler } from './services/admin/admin.service';
+import hackathonRoutes from './routes/admin/hackathon.routes';
+
 
 // Initialize environment variables from .env
 dotenv.config();
@@ -23,29 +25,8 @@ const PORT = process.env.PORT || 4000;
 
 // Middleware Setup
 app.use(helmet());
-
-// CORS configuration - allow multiple origins for development
-const allowedOrigins = process.env.FRONTEND_URL 
-    ? process.env.FRONTEND_URL.split(',').map(url => url.trim())
-    : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002'];
-
 app.use(cors({
-    origin: (origin, callback) => {
-        // Allow requests with no origin (like mobile apps or curl requests)
-        if (!origin) return callback(null, true);
-        
-        // In development, allow localhost on ANY port (3000-3010)
-        if (process.env.NODE_ENV !== 'production' && origin && origin.match(/^http:\/\/localhost:\d+$/)) {
-            return callback(null, true);
-        }
-        
-        // Check against allowed origins list
-        if (allowedOrigins.indexOf(origin) !== -1) {
-            callback(null, true);
-        } else {
-            callback(new Error('Not allowed by CORS'));
-        }
-    },
+    origin: process.env.FRONTEND_URL, 
     credentials: true, // Allow cookies to be sent
 }));
 app.use(morgan('dev')); // Logging requests
@@ -77,6 +58,9 @@ app.use('/api/judge', judgeRoutes);
 app.use('/api/admin', adminRoutes);
 
 app.use('/api/public', publicRoutes);
+
+// Hackathon Management Routes
+app.use('/api/admin/hackathons', hackathonRoutes);
 
 // Start Server
 app.listen(PORT, () => {

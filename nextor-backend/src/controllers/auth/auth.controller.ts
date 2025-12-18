@@ -13,11 +13,10 @@ import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 dotenv.config();
 
 // Standard JWT options for the HTTP-Only cookie (7 days)
-const isProd = process.env.NODE_ENV === "production";
 export const COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: isProd, // secure only in production
-  sameSite: isProd ? ("none" as const) : ("lax" as const), // lax in dev to allow localhost
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "none" as const,
   path: "/",
   maxAge: 60 * 60 * 24 * 7 * 1000, // 7 days in milliseconds
 };
@@ -93,56 +92,21 @@ export const signup = async (req: Request, res: Response): Promise<any> => {
     const verificationToken = crypto.randomBytes(32).toString("hex");
     const expires_in_seconds = 86400; 
 
-    // Store token in Redis (handle errors gracefully)
-    try {
-      await redisClient.set(
-        `verify_email:${verificationToken}`, 
-        user.id, 
-        "EX", 
-        expires_in_seconds
-      );
-      console.log("✅ Verification token stored in Redis");
-    } catch (redisError: any) {
-      console.error("⚠️ Redis connection failed, but continuing signup:", redisError.message);
-      // Continue without Redis - token won't be stored but signup can still succeed
-      // In production, you should have Redis running
-    }
+    await redisClient.set(
+      `verify_email:${verificationToken}`, 
+      user.id, 
+      "EX", 
+      expires_in_seconds
+    );
 
-    // F. Send Email (don't await - send asynchronously to not block response)
+    // F. Send Email
     const verificationLink = `${process.env.FRONTEND_URL}/auth/verify-email?token=${verificationToken}`;
     
-    console.log("📧 Attempting to send verification email to:", user.email);
-    
-    sendEmail({
+    await sendEmail({
       to: user.email,
       subject: "Verify your HackOnX Account",
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #5425FF;">Welcome to HackOnX!</h2>
-          <p>Thank you for signing up. Please verify your email address to complete your registration.</p>
-          <p>Click the button below to verify your account:</p>
-          <a href="${verificationLink}" 
-             style="display: inline-block; padding: 12px 24px; background-color: #5425FF; color: white; text-decoration: none; border-radius: 8px; margin: 20px 0;">
-            Verify Email Address
-          </a>
-          <p>Or copy and paste this link into your browser:</p>
-          <p style="word-break: break-all; color: #666;">${verificationLink}</p>
-          <p style="margin-top: 30px; color: #999; font-size: 12px;">
-            This link will expire in 24 hours. If you didn't create an account, please ignore this email.
-          </p>
-        </div>
-      `,
-      text: `Welcome to HackOnX! Please verify your email by clicking this link: ${verificationLink}`,
-    }).catch((emailError) => {
-      // Log email error but don't fail the signup
-      console.error("❌ Failed to send verification email:", {
-        error: emailError.message,
-        code: emailError.code,
-        response: emailError.response,
-        userID: user.id,
-        email: user.email,
-        stack: emailError.stack,
-      });
+      html: `<p>Welcome to HackOnX! Click below to verify your email and start your team registration:</p>
+             <a href="${verificationLink}">${verificationLink}</a>`,
     });
 
     return res.status(201).json({
@@ -150,18 +114,8 @@ export const signup = async (req: Request, res: Response): Promise<any> => {
     });
 
   } catch (error: any) {
-    console.error("❌ Signup Error:", {
-      message: error.message,
-      code: error.code,
-      details: error.details,
-      hint: error.hint,
-      stack: error.stack,
-    });
-    return res.status(500).json({ 
-      message: "Server Error", 
-      error: error.message,
-      details: process.env.NODE_ENV === 'development' ? error.details : undefined
-    });
+    console.error("Signup Error:", error.message);
+    return res.status(500).json({ message: "Server Error", error: error.message });
   }
 };
 
@@ -258,7 +212,7 @@ export const me = async (req: AuthenticatedRequest, res: Response): Promise<any>
             .from("Users")
             .select(`
                 id, email, role,
-                Profiles (first_name, last_name, avatar_url, bio, phone, linkedin_url, github_url)
+                Profiles (first_name, last_name, avatar_url, bio, github_url)
             `)
             .eq("id", req.user.id)
             .single();
@@ -286,38 +240,14 @@ export const verifyEmail = async (
   try {
     const { token } = req.body;
 
-    console.log("📧 Email verification attempt:", {
-      token: token ? `${token.substring(0, 10)}...` : 'missing',
-      hasToken: !!token,
-      bodyKeys: Object.keys(req.body)
-    });
-
     if (!token) {
-      console.error("❌ Verification failed: No token provided");
       return res.status(400).json({ message: "Token is required" });
     }
 
     // A. Find the user ID associated with this token in Redis
-    let userId: string | null = null;
-    try {
-      userId = await redisClient.get(`verify_email:${token}`);
-      console.log("🔍 Redis lookup result:", {
-        token: `${token.substring(0, 10)}...`,
-        foundUserId: userId ? `${userId.substring(0, 8)}...` : null
-      });
-    } catch (redisError: any) {
-      console.error("⚠️ Redis error during token lookup:", redisError.message);
-      // If Redis is down, we can't verify tokens stored in Redis
-      // For development, you might want to allow verification without Redis
-      // In production, Redis should be available
-      return res.status(503).json({ 
-        message: "Verification service temporarily unavailable. Please try again later or contact support.",
-        error: "Redis connection failed"
-      });
-    }
+    const userId = await redisClient.get(`verify_email:${token}`);
 
     if (!userId) {
-      console.error("❌ Verification failed: Token not found or expired");
       return res.status(404).json({ message: "Invalid or expired verification token." });
     }
 
@@ -329,35 +259,17 @@ export const verifyEmail = async (
       })
       .eq("id", userId);
 
-    if (updateError) {
-      console.error("❌ Database update failed:", updateError);
-      throw updateError;
-    }
-
-    console.log("✅ Email verified successfully for user:", userId);
+    if (updateError) throw updateError;
 
     // C. Delete the token from Redis so it can't be reused
-    try {
-      await redisClient.del(`verify_email:${token}`);
-      console.log("✅ Token deleted from Redis");
-    } catch (redisError: any) {
-      console.warn("⚠️ Failed to delete token from Redis (non-critical):", redisError.message);
-      // Continue even if deletion fails - token is already used
-    }
+    await redisClient.del(`verify_email:${token}`);
 
     // Frontend handles the final redirect after a successful verification
     return res.status(200).json({ message: "Email verified successfully. You can now log in." });
 
   } catch (error: any) {
-    console.error("❌ Email verification error:", {
-      message: error.message,
-      code: error.code,
-      details: error.details,
-    });
-    return res.status(500).json({ 
-      message: "Server Error", 
-      error: error.message 
-    });
+    console.error("Email verification error:", error.message);
+    return res.status(500).json({ message: "Server Error", error: error.message });
   }
 };
 

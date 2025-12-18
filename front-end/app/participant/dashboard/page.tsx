@@ -11,6 +11,7 @@ import {
   getMyTeam,
   logout,
 } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 type DashboardResponse = {
@@ -37,6 +38,7 @@ type DashboardResponse = {
 
 export default function ParticipantDashboardPage() {
   const router = useRouter();
+  const { activeHackathonId, clearHackathon } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<DashboardResponse['dashboard']>();
@@ -59,6 +61,12 @@ export default function ParticipantDashboardPage() {
           return;
         }
 
+        // Check if hackathon is selected
+        if (!activeHackathonId) {
+          router.replace('/participant/discover');
+          return;
+        }
+
         const [dashRes, notifRes, eventRes, teamRes] = await Promise.all([
           getParticipantDashboard().catch(() => ({})),
           getNotifications().catch(() => ({ notifications: [] })),
@@ -78,7 +86,7 @@ export default function ParticipantDashboardPage() {
     };
 
     load();
-  }, [router]);
+  }, [router, activeHackathonId]);
 
   const cards = useMemo(() => {
     const teamStatus = dashboard?.teamStatus;
@@ -233,6 +241,9 @@ export default function ParticipantDashboardPage() {
           Participant Portal
         </div>
         <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+          <Link href="/participant/discover" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
+            <span className="material-symbols-rounded text-lg">explore</span> Switch Event
+          </Link>
           <Link
             href="/participant/dashboard"
             className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold"

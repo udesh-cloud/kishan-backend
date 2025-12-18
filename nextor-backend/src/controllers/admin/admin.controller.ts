@@ -146,8 +146,11 @@ export const getTeamsListController = async (req: AuthenticatedRequest, res: Res
         const limit = parseInt(req.query.limit as string) || 10;
         const filters = { status: req.query.status as string };
         const search = req.query.search as string || '';
-        
-        const { teams, totalCount } = await getTeamsListAdmin(page, limit, filters, search); //
+
+        // Use middleware-attached hackathonId only
+        const hackathonId = (req as any).hackathonId;
+
+        const { teams, totalCount } = await getTeamsListAdmin(page, limit, filters, search, hackathonId);
 
         return res.status(200).json({
             message: "Teams list retrieved successfully.",
@@ -174,7 +177,8 @@ export const getTeamProfileAdminController = async (req: AuthenticatedRequest, r
              return res.status(400).json({ message: "Team ID is required." });
         }
         
-        const teamProfile = await getTeamProfileAdmin(teamId); //
+        const hackathonId = (req as any).hackathonId;
+        const teamProfile = await getTeamProfileAdmin(teamId, hackathonId); //
 
         if (!teamProfile) {
             return res.status(404).json({ message: "Team not found." });
@@ -203,7 +207,8 @@ export const updateTeamAdminController = async (req: AuthenticatedRequest, res: 
              return res.status(400).json({ message: "Team ID is required for update." });
         }
         
-        const updatedTeam = await updateTeamAdmin(teamId, payload); 
+        const hackathonId = (req as any).hackathonId;
+        const updatedTeam = await updateTeamAdmin(teamId, payload, hackathonId); 
 
         return res.status(200).json({
             message: "Team details updated successfully by Admin.",
@@ -233,7 +238,8 @@ export const verifyTeamAdminController = async (req: AuthenticatedRequest, res: 
             return res.status(400).json({ message: "Invalid action. Must be 'approve' or 'reject'." });
         }
 
-        const updatedTeam = await verifyTeamAdmin(teamId, action, adminId); 
+        const hackathonId = (req as any).hackathonId;
+        const updatedTeam = await verifyTeamAdmin(teamId, action, adminId, hackathonId); 
 
         return res.status(200).json({
             message: `Team verification status successfully set to ${updatedTeam.verification_status}.`,
@@ -251,7 +257,8 @@ export const verifyTeamAdminController = async (req: AuthenticatedRequest, res: 
 // ------------------------------------------------------------------
 export const getJudgeAssignmentsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const assignmentMatrix = await getJudgeAssignments(); 
+        const hackathonId = (req as any).hackathonId;
+        const assignmentMatrix = await getJudgeAssignments(hackathonId);
 
         return res.status(200).json({
             message: "Judge assignment matrix retrieved successfully.",
@@ -282,7 +289,8 @@ export const assignTeamsToJudgesController = async (req: AuthenticatedRequest, r
             return res.status(400).json({ message: "All assignment objects must contain 'judgeId' and 'teamId'." });
         }
         
-        const newAssignments = await assignTeamsToJudges(assignments); 
+        const hackathonId = (req as any).hackathonId;
+        const newAssignments = await assignTeamsToJudges(assignments, hackathonId); 
 
         return res.status(200).json({
             message: `${newAssignments.length} new assignments created successfully.`,
@@ -310,7 +318,8 @@ export const reassignTeamController = async (req: AuthenticatedRequest, res: Res
             return res.status(400).json({ message: "teamId, oldJudgeId, and newJudgeId are required." });
         }
         
-        const result = await reassignTeam(teamId, oldJudgeId, newJudgeId); 
+        const hackathonId = (req as any).hackathonId;
+        const result = await reassignTeam(teamId, oldJudgeId, newJudgeId, hackathonId); 
 
         return res.status(200).json({
             message: `Team ${teamId} successfully reassigned from Judge ${oldJudgeId} to Judge ${newJudgeId}.`,
@@ -334,7 +343,8 @@ export const reassignTeamController = async (req: AuthenticatedRequest, res: Res
 export const autoBalanceAssignmentsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         // NOTE: This operation is often guarded by a confirmation modal in the UI
-        const result = await autoBalanceAssignments(); 
+        const hackathonId = (req as any).hackathonId;
+        const result = await autoBalanceAssignments(hackathonId); 
 
         return res.status(200).json(result);
 
@@ -354,8 +364,9 @@ export const getSubmissionsPanelController = async (req: AuthenticatedRequest, r
         const page = parseInt(req.query.page as string) || 1;
         const limit = parseInt(req.query.limit as string) || 10;
         const filters = { status: req.query.status as string };
-        
-        const { submissions, totalCount } = await getSubmissionsPanel(page, limit, filters); 
+        const hackathonId = (req as any).hackathonId;
+
+        const { submissions, totalCount } = await getSubmissionsPanel(page, limit, filters, hackathonId); 
 
         return res.status(200).json({
             message: "Submissions list retrieved successfully.",
@@ -382,7 +393,8 @@ export const getSubmissionDetailAdminController = async (req: AuthenticatedReque
              return res.status(400).json({ message: "Submission ID is required." });
         }
         
-        const submissionDetail = await getSubmissionDetailAdmin(submissionId); 
+        const hackathonId = (req as any).hackathonId;
+        const submissionDetail = await getSubmissionDetailAdmin(submissionId, hackathonId); 
 
         if (!submissionDetail) {
             return res.status(404).json({ message: "Submission not found." });
@@ -412,7 +424,8 @@ export const changeSubmissionStatusController = async (req: AuthenticatedRequest
              return res.status(400).json({ message: "Submission ID and new status are required." });
         }
         
-        const updatedSubmission = await changeSubmissionStatus(submissionId, newStatus, adminNote); 
+        const hackathonId = (req as any).hackathonId;
+        const updatedSubmission = await changeSubmissionStatus(submissionId, newStatus, adminNote, hackathonId); 
 
         return res.status(200).json({
             message: `Submission status updated to ${updatedSubmission.status}.`,
@@ -440,7 +453,8 @@ export const downloadSubmissionController = async (req: AuthenticatedRequest, re
              return res.status(400).json({ message: "Submission ID is required." });
         }
         
-        const signedUrl = await generateSubmissionDownloadUrl(submissionId); 
+        const hackathonId = (req as any).hackathonId;
+        const signedUrl = await generateSubmissionDownloadUrl(submissionId, hackathonId); 
 
         return res.status(200).json({
             message: "Signed download URL generated successfully.",
@@ -464,7 +478,8 @@ export const downloadSubmissionController = async (req: AuthenticatedRequest, re
 // ------------------------------------------------------------------
 export const aggregateScoresController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const result = await aggregateJudgeScores(); 
+        const hackathonId = (req as any).hackathonId;
+        const result = await aggregateJudgeScores(hackathonId); 
 
         return res.status(200).json(result);
 
@@ -479,7 +494,8 @@ export const aggregateScoresController = async (req: AuthenticatedRequest, res: 
 // ------------------------------------------------------------------
 export const computeLeaderboardController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const result = await computeFinalLeaderboard(); 
+        const hackathonId = (req as any).hackathonId;
+        const result = await computeFinalLeaderboard(hackathonId); 
 
         return res.status(200).json(result);
 
@@ -505,7 +521,8 @@ export const getInternalLeaderboardController = async (req: AuthenticatedRequest
             category: req.query.category as string,
         };
 
-        const result = await getInternalLeaderboard(page, limit, filters, false); // false for isPublishedFilter
+        const hackathonId = (req as any).hackathonId;
+        const result = await getInternalLeaderboard(page, limit, filters, false, hackathonId); // false for isPublishedFilter
 
         return res.status(200).json({
             message: "Internal leaderboard retrieved successfully.",
@@ -530,7 +547,8 @@ export const publishLeaderboardToggleController = async (req: AuthenticatedReque
              return res.status(400).json({ message: "The 'isPublished' boolean field is required." });
         }
         
-        const result = await publishLeaderboardToggle(isPublished, adminId);
+        const hackathonId = (req as any).hackathonId;
+        const result = await publishLeaderboardToggle(isPublished, adminId, hackathonId);
         
         return res.status(200).json({
             message: `Leaderboard status successfully set to ${isPublished ? 'PUBLISHED' : 'UNPUBLISHED'}.`,
@@ -553,12 +571,13 @@ export const createAnnouncementController = async (req: AuthenticatedRequest, re
         const adminId = req.user?.id;
         if (!adminId) return res.status(401).json({ message: 'Unauthorized' });
         const { title, content, targetCriteria, scheduledAt } = req.body;
+        const hackathonId = (req as any).hackathonId;
 
         if (!title || !content) {
             return res.status(400).json({ message: "Title and content are required." });
         }
 
-        const announcement = await createAnnouncement(adminId, title, content, targetCriteria || {}, scheduledAt);
+        const announcement = await createAnnouncement(adminId, title, content, targetCriteria || {}, scheduledAt, hackathonId);
 
         return res.status(201).json({
             message: "Announcement created successfully.",
@@ -625,8 +644,9 @@ export const getAnnouncementsListController = async (req: AuthenticatedRequest, 
     try {
         const page = parseInt(req.query.page as string) || 1;
         const limit = parseInt(req.query.limit as string) || 10;
+        const hackathonId = (req as any).hackathonId;
 
-        const result = await getAnnouncementsList(page, limit);
+        const result = await getAnnouncementsList(page, limit, hackathonId);
 
         return res.status(200).json({
             message: "Announcements retrieved successfully.",
@@ -646,7 +666,8 @@ export const getAnnouncementsListController = async (req: AuthenticatedRequest, 
 // ------------------------------------------------------------------
 export const getAnalyticsOverviewController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const overview = await getAnalyticsOverview();
+        const hackathonId = (req as any).hackathonId || undefined;
+        const overview = await getAnalyticsOverview(hackathonId);
         return res.status(200).json(overview);
     } catch (error: any) {
         console.error("Controller Error [getAnalyticsOverviewController]:", error.message);
@@ -668,7 +689,9 @@ export const getAnalyticsDetailController = async (req: AuthenticatedRequest, re
                 end: req.query.end as string,
             }
         };
-        const detail = await getAnalyticsDetail(filters);
+        const hackathonId = (req as any).hackathonId || undefined;
+        (filters as any).hackathonId = hackathonId;
+        const detail = await getAnalyticsDetail(filters as any);
         return res.status(200).json(detail);
     } catch (error: any) {
         console.error("Controller Error [getAnalyticsDetailController]:", error.message);
@@ -681,7 +704,8 @@ export const getAnalyticsDetailController = async (req: AuthenticatedRequest, re
 // ------------------------------------------------------------------
 export const getStateCollegeBreakdownController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const breakdown = await getStateCollegeBreakdown();
+        const hackathonId = (req as any).hackathonId || undefined;
+        const breakdown = await getStateCollegeBreakdown(hackathonId);
         return res.status(200).json(breakdown);
     } catch (error: any) {
         console.error("Controller Error [getStateCollegeBreakdownController]:", error.message);
@@ -741,7 +765,8 @@ export const getAuditLogsController = async (req: AuthenticatedRequest, res: Res
         const page = parseInt(req.query.page as string) || 1;
         const limit = parseInt(req.query.limit as string) || 20;
 
-        const result = await getAuditLogs(page, limit);
+        const hackathonId = (req as any).hackathonId || undefined;
+        const result = await getAuditLogs(page, limit, hackathonId);
 
         return res.status(200).json(result);
 
@@ -756,7 +781,9 @@ export const getAuditLogsController = async (req: AuthenticatedRequest, res: Res
 // ------------------------------------------------------------------
 export const exportTeamsCSVController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const filters = req.query; // Filters passed directly from query params
+        const filters: any = { ...req.query };
+        const hackathonId = (req as any).hackathonId || undefined;
+        if (hackathonId) filters.hackathonId = hackathonId;
 
         const exportData = await exportTeamsData(filters);
 

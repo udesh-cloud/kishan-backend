@@ -13,15 +13,23 @@ export const getNotificationsController = async (req: AuthenticatedRequest, res:
         const userRole = req.user!.role;
 
         // 1. Get filtered announcements (Service handles Role + City/Team filtering)
-        const rawNotifications = await getRelevantNotifications(userId, userRole);
+        const hackathonId = (req as any).hackathonId;
+        const rawNotifications = await getRelevantNotifications(userId, userRole, hackathonId);
 
         // 2. Fetch the read status for this user (Manual Join)
         // We do this in the controller because we need to join user-specific state 
         // with the public content fetched above.
-        const { data: readStatuses } = await supabase
-            .from("UserNotifications")
-            .select("notification_id, is_read")
-            .eq("user_id", userId);
+            // Fetch read statuses for the announcements we fetched above
+            const announcementIds = rawNotifications.map((n: any) => n.id).filter(Boolean);
+            let readStatuses: any[] = [];
+            if (announcementIds.length > 0) {
+                const { data } = await supabase
+                    .from("UserNotifications")
+                    .select("notification_id, is_read")
+                    .eq("user_id", userId)
+                    .in("notification_id", announcementIds);
+                readStatuses = data || [];
+            }
 
         const readStatusMap = new Map(readStatuses?.map((r: any) => [r.notification_id, r.is_read]));
 
@@ -51,6 +59,7 @@ export const markNotificationReadController = async (req: AuthenticatedRequest, 
     try {
         const userId = req.user!.id;
         const { notificationIds, markAll } = req.body; // Expect an array of IDs or a 'markAll' flag
+        const hackathonId = (req as any).hackathonId;
 
         if (markAll) {
             // A. Mark ALL unread notifications as read
@@ -60,7 +69,7 @@ export const markNotificationReadController = async (req: AuthenticatedRequest, 
 
         } else if (Array.isArray(notificationIds) && notificationIds.length > 0) {
             // B. Mark specific IDs as read
-            await Promise.all(notificationIds.map(id => markNotificationRead(userId, id)));
+            await Promise.all(notificationIds.map(id => markNotificationRead(userId, id, hackathonId)));
             
             return res.status(200).json({ message: "Notifications marked as read." });
             

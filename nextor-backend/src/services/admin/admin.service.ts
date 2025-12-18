@@ -48,8 +48,7 @@ export const createJudgeAccount = async (email: string, firstName: string, lastN
     }
 
     // 4. Send Invitation Email
-    const frontendBaseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const inviteLink = `${frontendBaseUrl}/auth/reset-password?token=${inviteToken}`;
+    const inviteLink = `http://localhost:3000/reset-password?token=${inviteToken}`;
     
     try {
         await sendEmail({
@@ -211,8 +210,7 @@ export const updateJudgeAccount = async (judgeId: string, payload: any): Promise
                 // Store mapping: Token -> UserID in Redis
                 await redisClient.setex(redisKey, tokenExpirySeconds, judgeId);
 
-                const frontendBaseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-                const resetLink = `${frontendBaseUrl}/auth/reset-password?token=${resetToken}`;
+                const resetLink = `http://localhost:3000/reset-password?token=${resetToken}`;
                 
                 await sendEmail({
                     to: currentUser.email,
@@ -300,8 +298,9 @@ export const deleteJudgeAccount = async (judgeId: string, type: 'soft' | 'hard')
 /**
  * Fetches a paginated, filterable list of all teams.
  */
-export const getTeamsListAdmin = async (page: number, limit: number, filters: any, search: string): Promise<any> => {
+export const getTeamsListAdmin = async (page: number, limit: number, filters: any, search: string, hackathonId?: string): Promise<any> => {
     const offset = (page - 1) * limit;
+
     let query = supabase
         .from("Teams")
         .select(`
@@ -323,7 +322,12 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
         // Simple search by team name (or ID/city if your schema supports it)
         query = query.ilike("name", `%${search}%`);
     }
-    
+
+    // 2.5 Apply hackathon filter when provided
+    if (hackathonId) {
+        query = query.eq('hackathon_id', hackathonId);
+    }
+
     // 3. Apply Pagination and Ordering
     const { data: teams, error, count: totalCount } = await query
         .range(offset, offset + limit - 1)
@@ -356,9 +360,9 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
 /**
  * Fetches full details for a single team, including submissions and assignments.
  */
-export const getTeamProfileAdmin = async (teamId: string): Promise<any> => {
+export const getTeamProfileAdmin = async (teamId: string, hackathonId?: string): Promise<any> => {
     // 1. Fetch main team data with members, submissions, and judge assignments
-    const { data: team, error } = await supabase
+    let query = supabase
         .from("Teams")
         .select(`
             id, name, city, verification_status, project_category, created_at, admin_notes,
@@ -380,8 +384,11 @@ export const getTeamProfileAdmin = async (teamId: string): Promise<any> => {
                 id, status, score_innovation, score_feasibility, score_execution, score_presentation, comments
             )
         `)
-        .eq("id", teamId)
-        .single();
+        .eq("id", teamId);
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: team, error } = await query.single();
 
     if (error) {
         console.error("Service Error [getTeamProfileAdmin]:", error.message);
@@ -426,7 +433,7 @@ export const getTeamProfileAdmin = async (teamId: string): Promise<any> => {
 /**
  * Admin edits team details (notes, overrides, status changes).
  */
-export const updateTeamAdmin = async (teamId: string, payload: any): Promise<any> => {
+export const updateTeamAdmin = async (teamId: string, payload: any, hackathonId?: string): Promise<any> => {
     // 1. Prepare Update Payload
     const updateData: any = {};
     if (payload.name) updateData.name = payload.name;
@@ -443,12 +450,16 @@ export const updateTeamAdmin = async (teamId: string, payload: any): Promise<any
     }
     
     // 2. Execute Update
-    const { data: updatedTeam, error } = await supabase
+    let query = supabase
         .from("Teams")
         .update(updateData)
-        .eq("id", teamId)
-        .select()
-        .single();
+        .eq("id", teamId);
+
+    if (hackathonId) {
+        query = query.eq('hackathon_id', hackathonId);
+    }
+
+    const { data: updatedTeam, error } = await query.select().single();
 
     if (error) {
         console.error("Service Error [updateTeamAdmin]:", error.message);
@@ -463,7 +474,7 @@ export const updateTeamAdmin = async (teamId: string, payload: any): Promise<any
 /**
  * Admin explicitly approves or rejects a team's verification status.
  */
-export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'reject', adminId: string): Promise<any> => {
+export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'reject', adminId: string, hackathonId?: string): Promise<any> => {
     
     let newStatus: string;
     let notificationMessage: string;
@@ -479,16 +490,18 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
     }
 
     // 1. Execute Atomic Update
-    const { data: updatedTeam, error } = await supabase
+    let query = supabase
         .from("Teams")
         .update({
             verification_status: newStatus,
             admin_notes: `Status updated by Admin ${adminId} to '${newStatus}' at ${new Date().toISOString()}`,
             // In a real app, you would update a 'verified_at' timestamp field as well.
         })
-        .eq("id", teamId)
-        .select()
-        .single();
+        .eq("id", teamId);
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: updatedTeam, error } = await query.select().single();
 
     if (error) {
         console.error("Service Error [verifyTeamAdmin]:", error.message);
@@ -549,7 +562,7 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
 /**
  * Fetches the full assignment matrix: Judge -> [Teams] with load stats.
  */
-export const getJudgeAssignments = async (): Promise<any> => {
+export const getJudgeAssignments = async (hackathonId?: string): Promise<any> => {
     // 1. Fetch all Judges and their Assignments (joining to get team name and status)
     const { data: judges, error: judgeError } = await supabase
         .from("Users")
@@ -574,7 +587,15 @@ export const getJudgeAssignments = async (): Promise<any> => {
     // 2. Format and calculate load statistics
     const assignmentMatrix = (judges || []).map((judge: any) => {
         const profile = judge?.profile ? (Array.isArray(judge.profile) ? judge.profile[0] : judge.profile) : null;
-        const assignments = judge?.assignments ? (Array.isArray(judge.assignments) ? judge.assignments : [judge.assignments]) : [];
+        let assignments = judge?.assignments ? (Array.isArray(judge.assignments) ? judge.assignments : [judge.assignments]) : [];
+
+        // If hackathonId provided, filter out assignments for other hackathons
+        if (hackathonId) {
+            assignments = assignments.filter((a: any) => {
+                const team = a?.team ? (Array.isArray(a.team) ? a.team[0] : a.team) : null;
+                return team && (team.hackathon_id === hackathonId);
+            });
+        }
 
         const totalAssigned = assignments.length;
         const completedCount = assignments.filter((a: any) => {
@@ -614,11 +635,12 @@ export const getJudgeAssignments = async (): Promise<any> => {
 /**
  * Assigns multiple teams to judges. Payload format: [{ judgeId, teamId }, ...]
  */
-export const assignTeamsToJudges = async (assignments: { judgeId: string, teamId: string }[]): Promise<any> => {
+export const assignTeamsToJudges = async (assignments: { judgeId: string, teamId: string }[], hackathonId?: string): Promise<any> => {
     // 1. Prepare data for bulk insert
     const assignmentData = assignments.map(a => ({
         judge_id: a.judgeId,
         team_id: a.teamId,
+        hackathon_id: hackathonId || null,
         // The ID is automatically generated upon insertion
     }));
     
@@ -662,7 +684,7 @@ export const assignTeamsToJudges = async (assignments: { judgeId: string, teamId
 /**
  * Moves a team from one judge to another (deletes old assignment, creates new one).
  */
-export const reassignTeam = async (teamId: string, oldJudgeId: string, newJudgeId: string): Promise<any> => {
+export const reassignTeam = async (teamId: string, oldJudgeId: string, newJudgeId: string, hackathonId?: string): Promise<any> => {
     // 1. Check if the team is currently assigned to the old judge
     const { count: currentAssignmentCount, error: checkError } = await supabase
         .from("JudgeAssignments")
@@ -692,7 +714,7 @@ export const reassignTeam = async (teamId: string, oldJudgeId: string, newJudgeI
     }
     
     // 3. Perform INSERT (Create new assignment)
-    const newAssignment = await assignTeamsToJudges([{ judgeId: newJudgeId, teamId: teamId }]);
+    const newAssignment = await assignTeamsToJudges([{ judgeId: newJudgeId, teamId: teamId }], hackathonId);
     
     // Check if the insertion was successful (it will throw an error if a conflict occurs)
     if (newAssignment.length === 0) {
@@ -711,9 +733,9 @@ export const reassignTeam = async (teamId: string, oldJudgeId: string, newJudgeI
  * Executes a simple algorithmic rebalance to even out assignment loads.
  * NOTE: This is a simplified, deterministic logic.
  */
-export const autoBalanceAssignments = async (): Promise<any> => {
+export const autoBalanceAssignments = async (hackathonId?: string): Promise<any> => {
     // 1. Fetch current assignment matrix (we need Judge IDs and Team IDs)
-    const assignmentMatrix = await getJudgeAssignments();
+    const assignmentMatrix = await getJudgeAssignments(hackathonId);
     
     // 2. Identify all currently assigned teams and separate by completion status
     let allAssignments: { teamId: string; judgeId: string }[] = [];
@@ -789,7 +811,7 @@ export const autoBalanceAssignments = async (): Promise<any> => {
     }
 
     // Insert the new, balanced assignments
-    const newAssignments = await assignTeamsToJudges(newAssignmentsData);
+    const newAssignments = await assignTeamsToJudges(newAssignmentsData, hackathonId);
     
     return {
         message: "Assignment rebalance successful.",
@@ -803,7 +825,7 @@ export const autoBalanceAssignments = async (): Promise<any> => {
 /**
  * Fetches a paginated, filterable list of all team submissions.
  */
-export const getSubmissionsPanel = async (page: number, limit: number, filters: any): Promise<any> => {
+export const getSubmissionsPanel = async (page: number, limit: number, filters: any, hackathonId?: string): Promise<any> => {
     const offset = (page - 1) * limit;
 
     let query = supabase
@@ -855,6 +877,11 @@ export const getSubmissionsPanel = async (page: number, limit: number, filters: 
 
         query = query.in("team.id", teamIds);
     }
+
+    // --- Hackathon Filter ---
+    if (hackathonId) {
+        query = query.eq('team.hackathon_id', hackathonId);
+    }
     
     // 2. Apply Pagination and Ordering
     const { data: submissions, error, count: totalCount } = await query
@@ -889,13 +916,13 @@ export const getSubmissionsPanel = async (page: number, limit: number, filters: 
 /**
  * Fetches full details for a single submission, including judge reviews.
  */
-export const getSubmissionDetailAdmin = async (submissionId: string): Promise<any> => {
+export const getSubmissionDetailAdmin = async (submissionId: string, hackathonId?: string): Promise<any> => {
     // 1. Fetch main submission data (expect single result)
     const { data: submission, error } = await supabase
         .from("Submissions")
         .select(`
             id, status, submitted_at, repo_url, description, zip_storage_path,
-            team:Teams!inner(id, name, verification_status, project_category),
+            team:Teams!inner(id, name, verification_status, project_category, hackathon_id),
             reviews:Evaluations(
                 id, status, comments, score_innovation, score_feasibility, score_execution, score_presentation,
                 judge:Users!judge_id(profile:Profiles(first_name, last_name))
@@ -911,6 +938,12 @@ export const getSubmissionDetailAdmin = async (submissionId: string): Promise<an
     
     // If nothing found, return null
     if (!submission) return null;
+
+    // If hackathonId provided ensure the submission belongs to that hackathon
+    const teamObj = submission.team ? (Array.isArray(submission.team) ? submission.team[0] : submission.team) : null;
+    if (hackathonId && teamObj && teamObj.hackathon_id !== hackathonId) {
+        return null;
+    }
 
     // 2. Format the reviews for clean output
     const formattedReviews = (submission.reviews || []).map((review: any) => {
@@ -944,13 +977,21 @@ export const getSubmissionDetailAdmin = async (submissionId: string): Promise<an
 /**
  * Admin updates the submission status and triggers a real-world notification.
  */
-export const changeSubmissionStatus = async (submissionId: string, newStatus: string, adminNote?: string): Promise<any> => {
+export const changeSubmissionStatus = async (submissionId: string, newStatus: string, adminNote?: string, hackathonId?: string): Promise<any> => {
     
     const allowedStatuses = ['under-review', 'accepted', 'rejected'];
     if (!allowedStatuses.includes(newStatus)) {
         throw new Error(`Invalid status provided. Must be one of: ${allowedStatuses.join(', ')}`);
     }
     
+    // If hackathonId is provided, ensure the submission belongs to that hackathon
+    if (hackathonId) {
+        const submissionCheck = await getSubmissionDetailAdmin(submissionId, hackathonId);
+        if (!submissionCheck) {
+            throw new Error('Submission not found for the specified hackathon.');
+        }
+    }
+
     // 1. Execute Update (Assuming 'admin_status_note' column was added)
     const { data: updatedSubmission, error: updateError } = await supabase
         .from("Submissions")
@@ -966,11 +1007,17 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
                 members:TeamMembers(user_id)
             )
         `)
-        .single();
+        .maybeSingle();
 
     if (updateError) {
         console.error("Service Error [changeSubmissionStatus]:", updateError.message);
         throw new Error("Failed to change submission status.");
+    }
+
+    if (!updatedSubmission) {
+        // No row returned after update
+        console.error("Service Error [changeSubmissionStatus]: No submission found or update returned no rows.");
+        throw new Error("Failed to change submission status: submission not found.");
     }
 
     // 2. [REAL IMPLEMENTATION] Trigger Notification (Requires a Notification Service/Email SDK)
@@ -1058,16 +1105,23 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
  * Generates a real, secure, time-limited, pre-signed URL for file download.
  * Exposing raw paths is a critical security vulnerability.
  */
-export const generateSubmissionDownloadUrl = async (submissionId: string): Promise<string> => {
-    // 1. Fetch the storage path from the submission record
+export const generateSubmissionDownloadUrl = async (submissionId: string, hackathonId?: string): Promise<string> => {
+    // 1. Fetch the storage path from the submission record and validate hackathon if provided
     const { data: submission, error: fetchError } = await supabase
         .from("Submissions")
-        .select(`zip_storage_path`)
+        .select(`zip_storage_path, team:Teams!inner(hackathon_id)`)
         .eq("id", submissionId)
         .single();
         
     if (fetchError || !submission || !submission.zip_storage_path) {
         throw new Error("Submission not found or file path is missing.");
+    }
+
+    if (hackathonId) {
+        const teamObj = submission.team ? (Array.isArray(submission.team) ? submission.team[0] : submission.team) : null;
+        if (!teamObj || teamObj.hackathon_id !== hackathonId) {
+            throw new Error('Submission not found for the specified hackathon.');
+        }
     }
     
     const filePath = submission.zip_storage_path;
@@ -1106,15 +1160,31 @@ export const generateSubmissionDownloadUrl = async (submissionId: string): Promi
  * Aggregates individual judge scores based on a defined algorithm (e.g., simple average).
  * Requires an 'AggregatedScores' table to store results.
  */
-export const aggregateJudgeScores = async (): Promise<any> => {
+export const aggregateJudgeScores = async (hackathonId?: string): Promise<any> => {
     // 1. Fetch all submitted evaluations and group by team
-    const { data: evaluations, error } = await supabase
+    let evaluationsQuery = supabase
         .from("Evaluations")
         .select(`
             team_id, 
             score_innovation, score_feasibility, score_execution, score_presentation
         `)
         .eq("status", "submitted"); // Only use final submitted scores
+
+    // If a hackathonId is provided, limit evaluations to teams in that hackathon
+    if (hackathonId) {
+        const { data: teams, error: tError } = await supabase
+            .from('Teams')
+            .select('id')
+            .eq('hackathon_id', hackathonId);
+        if (tError) throw new Error('Failed to fetch teams for aggregation.');
+        const teamIds = (teams || []).map((t: any) => t.id).filter(Boolean);
+        if (teamIds.length === 0) {
+            return { message: 'No teams found for the specified hackathon.' };
+        }
+        evaluationsQuery = evaluationsQuery.in('team_id', teamIds);
+    }
+
+    const { data: evaluations, error } = await evaluationsQuery;
 
     if (error) {
         console.error("Service Error [aggregateJudgeScores]:", error.message);
@@ -1168,24 +1238,29 @@ export const aggregateJudgeScores = async (): Promise<any> => {
  * Runs the final calculation, applies tiebreak rules, and produces the ranked leaderboard.
  * Requires a 'Leaderboard' table to store the final ranking.
  */
-export const computeFinalLeaderboard = async (): Promise<any> => {
+export const computeFinalLeaderboard = async (hackathonId?: string): Promise<any> => {
     // 1. Fetch aggregated scores (assuming aggregateJudgeScores was run first)
     // NOTE: This assumes an 'AggregatedScores' table exists.
-    const { data: aggregated, error } = await supabase
+    let query = supabase
         .from("AggregatedScores")
         .select(`
             team_id, average_score, 
             team:Teams!inner(
             name, 
             verification_status,
-            submission:Submissions(submitted_at)
+            submission:Submissions(submitted_at),
+            hackathon_id
         )
         `)
         .eq("team.verification_status", "verified") // Only rank verified teams
-            // Initial sort by score (desc) and submission time (asc - earliest time wins tie)
         .order("average_score", { ascending: false }) 
-        // .order("submission.submitted_at", { ascending: true });
-        .order("submitted_at", { foreignTable: "team.submission", ascending: true })
+        .order("submitted_at", { foreignTable: "team.submission", ascending: true });
+
+    if (hackathonId) {
+        query = query.eq('team.hackathon_id', hackathonId);
+    }
+
+    const { data: aggregated, error } = await query;
     if (error) {
         console.error("Service Error [computeFinalLeaderboard]:", error.message);
         throw new Error("Failed to fetch aggregated scores for leaderboard computation.");
@@ -1213,11 +1288,16 @@ export const computeFinalLeaderboard = async (): Promise<any> => {
             }
         }
         
+        // Determine hackathon_id for this team (from joined team data) or fall back to provided parameter
+        const teamObj = item.team ? (Array.isArray(item.team) ? item.team[0] : item.team) : null;
+        const teamHackathonId = teamObj ? teamObj.hackathon_id : undefined;
+
         rankData.push({
             team_id: item.team_id,
             final_score: item.average_score,
             rank: rank,
-            computed_at: new Date().toISOString()
+            computed_at: new Date().toISOString(),
+            hackathon_id: teamHackathonId || hackathonId || null
         });
     });
 
@@ -1253,7 +1333,8 @@ export const getInternalLeaderboard = async (
         page: number = 1, 
         limit: number = 50, // Set a sensible default limit
         filters: any = {}, 
-        isPublishedFilter: boolean = false
+        isPublishedFilter: boolean = false,
+        hackathonId?: string
     ): Promise<any> => {
 
         const offset = (page - 1) * limit;
@@ -1284,6 +1365,11 @@ export const getInternalLeaderboard = async (
     if (filters.category) {
         // Filter the joined Teams table by project category
         query = query.eq("team.project_category", filters.category);
+    }
+
+    // Apply hackathon scoping if provided (assumes Leaderboard.team relation includes hackathon_id)
+    if (hackathonId) {
+        query = query.eq('team.hackathon_id', hackathonId);
     }
 
     // --- 2. Apply Pagination ---
@@ -1317,14 +1403,20 @@ export const getInternalLeaderboard = async (
 /**
  * Toggles the 'is_published' status of the leaderboard.
  */
-export const publishLeaderboardToggle = async (shouldPublish: boolean, adminId?: string): Promise<any> => {
+export const publishLeaderboardToggle = async (shouldPublish: boolean, adminId?: string, hackathonId?: string): Promise<any> => {
     // 1. Perform a bulk update on the Leaderboard table
     // NOTE: This updates the 'is_published' status for *all* entries simultaneously.
-    const { data, error } = await supabase
+    let query = supabase
         .from("Leaderboard")
         .update({ is_published: shouldPublish })
-        .not('team_id', 'is', null)
-        .select(`team_id, rank, is_published`);
+        .not('team_id', 'is', null);
+
+    if (hackathonId) {
+        // Leaderboard has a direct hackathon_id column; filter on it
+        query = query.eq('hackathon_id', hackathonId);
+    }
+
+    const { data, error } = await query.select(`team_id, rank, is_published`);
 
     if (error) {
         console.error("Service Error [publishLeaderboardToggle]:", error.message);
@@ -1361,21 +1453,25 @@ export const createAnnouncement = async (
     title: string,
     content: string,
     targetCriteria: any,
-    scheduledAt?: string
+    scheduledAt?: string,
+    hackathonId?: string
 ): Promise<any> => {
     
     const status = scheduledAt ? 'scheduled' : 'draft';
 
+    const insertPayload: any = {
+        title,
+        content,
+        target_criteria: targetCriteria,
+        status: status,
+        scheduled_at: scheduledAt,
+        created_by: adminId
+    };
+    if (hackathonId) insertPayload.hackathon_id = hackathonId;
+
     const { data: announcement, error } = await supabase
         .from("Announcements")
-        .insert({
-            title,
-            content,
-            target_criteria: targetCriteria,
-            status: status,
-            scheduled_at: scheduledAt,
-            created_by: adminId
-        })
+        .insert(insertPayload)
         .select()
         .single();
 
@@ -1702,6 +1798,7 @@ export const sendAnnouncementNow = async (announcementId: string): Promise<any> 
 
     // 2. Resolve Recipients using the advanced logic
     const recipientEmails = await resolveRecipients(filters);
+    // (No-op) Admin announcements are stored in `Announcements`. Do not create per-announcement rows in `Notifications` here.
     
     // --- 3. [PRODUCTION FIX] Offload Dispatch to Queue ---
     if (recipientEmails.length > 0) {
@@ -1766,13 +1863,17 @@ export const scheduleAnnouncement = async (announcementId: string, scheduledAt: 
 /**
  * Retrieves a paginated list of announcements for the Admin dashboard.
  */
-export const getAnnouncementsList = async (page: number = 1, limit: number = 10): Promise<any> => {
+export const getAnnouncementsList = async (page: number = 1, limit: number = 10, hackathonId?: string): Promise<any> => {
     const offset = (page - 1) * limit;
 
-    const { data: announcements, error, count: totalCount } = await supabase
+    let query: any = supabase
         .from("Announcements")
         .select("*", { count: 'exact' })
-        .order('created_at', { ascending: false }) // Newest first
+        .order('created_at', { ascending: false });
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: announcements, error, count: totalCount } = await query
         .range(offset, offset + limit - 1);
 
     if (error) {
@@ -1855,19 +1956,48 @@ export const startAnnouncementScheduler = () => {
 /**
  * Retrieves high-level metrics using robust Fetch & Reduce logic.
  */
-export const getAnalyticsOverview = async (): Promise<any> => {
+export const getAnalyticsOverview = async (hackathonId?: string): Promise<any> => {
     // 1. Fetch RAW status columns (lightweight)
-    const { data: teams, error: teamError } = await supabase
-        .from("Teams")
-        .select("verification_status");
+    // Conditionally apply hackathon scoping to each query
+    const teamsQuery: any = supabase.from("Teams").select("verification_status");
+    if (hackathonId) teamsQuery.eq('hackathon_id', hackathonId);
+    const { data: teams, error: teamError } = await teamsQuery;
 
-    const { data: submissions, error: submissionError } = await supabase
-        .from("Submissions")
-        .select("status");
-    
-    const { data: evaluations, error: evaluationError } = await supabase
-        .from("Evaluations")
-        .select("status");
+    const submissionsQuery: any = supabase.from("Submissions").select("status");
+    if (hackathonId) submissionsQuery.eq('hackathon_id', hackathonId);
+    const { data: submissions, error: submissionError } = await submissionsQuery;
+
+    // Evaluations may need to be filtered by submission -> team hackathon
+    let evaluations: any[] = [];
+    let evaluationError: any = null;
+    if (hackathonId) {
+        // Fetch submission IDs for the hackathon and then evaluations for those submissions
+        const { data: subs, error: subsErr } = await supabase
+            .from('Submissions')
+            .select('id')
+            .eq('hackathon_id', hackathonId);
+        if (subsErr) {
+            evaluationError = subsErr;
+        } else {
+            const submissionIds = (subs || []).map((s: any) => s.id).filter(Boolean);
+            if (submissionIds.length > 0) {
+                const { data: evals, error: evalErr } = await supabase
+                    .from('Evaluations')
+                    .select('status')
+                    .in('submission_id', submissionIds);
+                evaluations = evals || [];
+                evaluationError = evalErr;
+            } else {
+                evaluations = [];
+            }
+        }
+    } else {
+        const { data: evals, error: evalErr } = await supabase
+            .from("Evaluations")
+            .select("status");
+        evaluations = evals || [];
+        evaluationError = evalErr;
+    }
 
     if (teamError || submissionError || evaluationError) {
         throw new Error("Failed to fetch analytics source data.");
@@ -1912,7 +2042,7 @@ export const getAnalyticsOverview = async (): Promise<any> => {
  * Provides drill-down analytics with filtering.
  * (Logic remains similar to previous step, just ensure filters are applied correctly)
  */
-export const getAnalyticsDetail = async (filters: { city?: string, college?: string, dateRange?: { start: string, end: string } }): Promise<any> => {
+export const getAnalyticsDetail = async (filters: { city?: string, college?: string, dateRange?: { start: string, end: string }, hackathonId?: string }): Promise<any> => {
     let query = supabase
         .from("Teams")
         .select(`
@@ -1922,6 +2052,9 @@ export const getAnalyticsDetail = async (filters: { city?: string, college?: str
         `); // Removed !team_id alias constraint for cleaner join
 
     // Apply Filters
+    if (filters.hackathonId) {
+        query = query.eq('hackathon_id', filters.hackathonId);
+    }
     if (filters.city) {
         query = query.ilike("city", `%${filters.city}%`);
     }
@@ -1951,11 +2084,15 @@ export const getAnalyticsDetail = async (filters: { city?: string, college?: str
 /**
  * Returns team counts grouped by state and college using Fetch & Reduce.
  */
-export const getStateCollegeBreakdown = async (): Promise<any> => {
+export const getStateCollegeBreakdown = async (hackathonId?: string): Promise<any> => {
     // Fetch raw columns needed for grouping
-    const { data: teams, error } = await supabase
+    let query = supabase
         .from("Teams")
         .select("college, city");
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: teams, error } = await query;
 
     if (error) {
         throw new Error("Failed to fetch breakdown data.");
@@ -2030,16 +2167,20 @@ export const updatePlatformSettings = async (adminId: string, updates: any): Pro
 /**
  * Retrieves the compliance audit history.
  */
-export const getAuditLogs = async (page: number = 1, limit: number = 20): Promise<any> => {
+export const getAuditLogs = async (page: number = 1, limit: number = 20, hackathonId?: string): Promise<any> => {
     const offset = (page - 1) * limit;
 
-    const { data: logs, error, count } = await supabase
+    let query: any = supabase
         .from("AuditLogs")
         .select(`
             id, action, details, created_at,
             admin:Users!admin_id(email) 
         `, { count: 'exact' })
-        .order('created_at', { ascending: false })
+        .order('created_at', { ascending: false });
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: logs, error, count } = await query
         .range(offset, offset + limit - 1);
 
     if (error) {
@@ -2087,6 +2228,9 @@ export const exportTeamsData = async (filters: any): Promise<any[]> => {
     if (filters.search) {
         // Example: Search by team name
         query = query.ilike("name", `%${filters.search}%`);
+    }
+    if (filters.hackathonId) {
+        query = query.eq('hackathon_id', filters.hackathonId);
     }
 
     const { data: teams, error } = await query

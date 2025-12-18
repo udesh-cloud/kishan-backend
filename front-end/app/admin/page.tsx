@@ -1,8 +1,54 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { getCurrentUser } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 
 export default function AdminOverviewPage() {
+  const router = useRouter();
+  const { activeHackathonId } = useHackathon();
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const me = await getCurrentUser();
+        if (!me.user) {
+          router.replace('/login');
+          return;
+        }
+        if (me.user.role !== 'admin') {
+          router.replace('/');
+          return;
+        }
+
+        // Check if hackathon is selected
+        if (!activeHackathonId) {
+          router.replace('/admin/hackathons');
+          return;
+        }
+      } catch (err) {
+        router.replace('/login');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkAuth();
+  }, [router, activeHackathonId]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#E9E3FF] to-[#E9FFE5]">
+        <div className="flex items-center gap-3 text-[#5425FF] font-figtree">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#5425FF]" />
+          <span>Loading...</span>
+        </div>
+      </div>
+    );
+  }
   const cards = [
     { href: '/admin/judges', title: 'Judges', desc: 'Create and manage judge accounts', icon: 'gavel', color: '#5425FF' },
     { href: '/admin/teams', title: 'Teams', desc: 'Verify teams and review details', icon: 'groups', color: '#10B981' },

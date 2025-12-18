@@ -42,20 +42,22 @@ const getUserContext = async (userId: string) => {
 };
 
 // --- SERVICE: Get Relevant Notifications ---
-export const getRelevantNotifications = async (userId: string, userRole: string): Promise<any[]> => {
+export const getRelevantNotifications = async (userId: string, userRole: string, hackathonId?: string): Promise<any[]> => {
     
     // 1. Get the user's specific attributes (Context)
     const userContext = await getUserContext(userId);
 
-    // 2. Fetch Candidates:
-    //    - Match Role (participant, judge, etc.) OR 'all'
-    //    - OR Match specific target_user_id (Direct Message)
-    const { data: notifications, error } = await supabase
-        .from("Notifications")
-        .select("*") 
-        // .or(`target_role.eq.${userRole},target_role.eq.all,target_user_id.eq.${userId}`)
-        .or(`target_role.eq.${userRole},target_role.eq.all`)
+    // 2. Fetch Candidates from Announcements table (only sent announcements)
+    // Participants should only see announcements with status 'sent'.
+    let query: any = supabase
+        .from("Announcements")
+        .select("*")
+        .eq('status', 'sent')
         .order('created_at', { ascending: false });
+
+    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+
+    const { data: notifications, error } = await query;
 
     if (error) {
         console.error("Service Error [getRelevantNotifications]:", error.message);
@@ -64,24 +66,24 @@ export const getRelevantNotifications = async (userId: string, userRole: string)
 
     // 3. Apply Criteria Filtering (In-Memory)
     //    We filter out notifications where the user doesn't match the specific 'target_criteria'
-    const filteredNotifications = notifications.filter((notification: any) => {
+    const filteredNotifications = (notifications || []).filter((notification: any) => {
         
-        // A. Direct Targeting (Always allow if user ID specifically matches)
-        if (notification.target_user_id === userId) return true;
+        // A. Direct Targeting (Allow if target_user_id specifically matches)
+        if (notification.target_user_id && notification.target_user_id === userId) return true;
 
-        // B. No Criteria (Broadcast to Role) -> Allow
-        // If target_criteria is null or empty, it's a general announcement for the role.
+        // B. No Criteria (Broadcast) -> Allow
+        // If target_criteria is null or empty, it's a general announcement for all users.
         if (!notification.target_criteria || Object.keys(notification.target_criteria).length === 0) {
             return true;
         }
 
         // C. Check Criteria Matches
-        // Logic: User must match ALL keys defined in target_criteria (AND condition)
+        // target_criteria is expected to be an object (e.g., { role: 'participant', city: 'X' })
         const criteria = notification.target_criteria;
         
         for (const key of Object.keys(criteria)) {
             const requiredValue = criteria[key];
-            const userValue = userContext[key as keyof typeof userContext];
+            const userValue = userContext[key as keyof typeof userContext] || (key === 'role' ? userRole : undefined);
 
             // 1. If user doesn't have the attribute (e.g. not in a team) -> Exclude
             if (!userValue) return false;
@@ -106,7 +108,23 @@ export const getRelevantNotifications = async (userId: string, userRole: string)
 /**
  * Inserts or updates a record in the UserNotifications table to mark a notification as read.
  */
-export const markNotificationRead = async (userId: string, notificationId: string): Promise<void> => {
+export const markNotificationRead = async (userId: string, notificationId: string, hackathonId?: string): Promise<void> => {
+    // Validate the announcement exists and (if provided) belongs to the hackathon
+    let notifQuery: any = supabase
+        .from("Announcements")
+        .select("id")
+        .eq("id", notificationId)
+        .maybeSingle();
+
+    if (hackathonId) notifQuery = notifQuery.eq('hackathon_id', hackathonId);
+
+    const { data: notif, error: fetchError } = await notifQuery;
+
+    if (fetchError || !notif) {
+        console.error("Service Error [markNotificationRead/validation]:", fetchError?.message || 'Announcement not found for this hackathon');
+        throw new Error("Announcement not found for this hackathon.");
+    }
+
     // Upsert ensures we create the record if it doesn't exist, or update it if it does
     const { error } = await supabase
         .from("UserNotifications")
