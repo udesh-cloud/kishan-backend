@@ -71,14 +71,18 @@ export const getJudgesListController = async (req: AuthenticatedRequest, res: Re
         const page = parseInt(req.query.page as string) || 1;
         const limit = parseInt(req.query.limit as string) || 10;
         
-        const { judges, totalCount } = await getJudgesList(page, limit); // [cite: 38]
+        // Use middleware-attached hackathonId if present. This allows the
+        // admin judges listing to be scoped to the selected hackathon.
+        const hackathonId = (req as any).hackathonId;
+        const { judges, totalCount } = await getJudgesList(page, limit, hackathonId); // [cite: 38]
 
         return res.status(200).json({
             message: "Judges list retrieved successfully.",
             judges: judges,
             page,
             limit,
-            totalCount
+            totalCount,
+            returnedHackathonId: hackathonId || null
         });
 
     } catch (error: any) {
@@ -526,7 +530,7 @@ export const getInternalLeaderboardController = async (req: AuthenticatedRequest
 
         return res.status(200).json({
             message: "Internal leaderboard retrieved successfully.",
-            ...result
+            leaderboard: result
         });
 
     } catch (error: any) {

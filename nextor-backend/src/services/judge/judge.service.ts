@@ -426,3 +426,36 @@ export const getMyReviews = async (judgeId: string, hackathonId?: string): Promi
 
     return reviews;
 };
+
+/**
+ * Returns a list of hackathons (events) where the given judge has at least one assignment.
+ */
+export const getJudgeEvents = async (judgeId: string): Promise<any[]> => {
+    // 1. Find distinct hackathon_ids from JudgeAssignments for this judge
+    const { data: assignRows, error: assignErr } = await supabase
+        .from('JudgeAssignments')
+        .select('hackathon_id')
+        .eq('judge_id', judgeId);
+
+    if (assignErr) {
+        console.error('Service Error [getJudgeEvents - assignments]:', assignErr.message);
+        throw new Error('Failed to retrieve judge assignments.');
+    }
+
+    const hackathonIds = Array.from(new Set((assignRows || []).map((r: any) => r.hackathon_id).filter(Boolean)));
+
+    if (hackathonIds.length === 0) return [];
+
+    // 2. Fetch Hackathon details
+    const { data: hackathons, error: hackErr } = await supabase
+        .from('Hackathons')
+        .select('id, name, slug, status, submission_deadline')
+        .in('id', hackathonIds);
+
+    if (hackErr) {
+        console.error('Service Error [getJudgeEvents - hackathons]:', hackErr.message);
+        throw new Error('Failed to retrieve hackathon details.');
+    }
+
+    return hackathons || [];
+};

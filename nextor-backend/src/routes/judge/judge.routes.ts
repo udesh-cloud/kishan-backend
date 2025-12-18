@@ -7,10 +7,12 @@ import { getAssignedTeamsController,
         getEvaluationStatusController, 
         submitFinalEvaluationController, 
         updateSubmittedEvaluationController,
-        getMyReviewsController } from "../../controllers/judge/judge.controller";
+        getMyReviewsController,
+        getJudgeEventsController } from "../../controllers/judge/judge.controller";
 import { verifyAuthToken } from "../../middlewares/authMiddleware";
 import { requireRole } from "../../middlewares/roleMiddleware";
 import { requireJudgeScope } from "../../middlewares/requireJudgeScope.middleware";
+import { requireHackathonId } from "../../middlewares/requireHackathon.middleware";
 import { validateScoreRanges } from "../../utils/evaluation.validation";
 
 const router = Router();
@@ -18,6 +20,12 @@ const router = Router();
 // All judge routes must be authenticated and require the 'judge' role
 router.use(verifyAuthToken);
 router.use(requireRole(["judge"]));
+
+// Allow judges to list the events they belong to without requiring a currently-selected hackathon
+router.get("/events", getJudgeEventsController);
+
+// The remaining judge routes expect a selected hackathon (in header/localStorage)
+router.use(requireHackathonId);
 
 // 1. GET /api/judge/assignments (Get Assigned Teams)
 router.get("/assignments", requireJudgeScope, getAssignedTeamsController);

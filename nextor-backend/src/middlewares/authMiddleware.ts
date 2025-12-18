@@ -24,9 +24,17 @@ export const verifyAuthToken = (
   res: Response,
   next: NextFunction
 ): void => {
-  // 1. Get token from the 'token' HTTP-Only cookie
-  // Note: cookie-parser must be registered in index.ts for this to work
-  const token = req.cookies?.token;
+  // 1. Get token from the 'token' HTTP-Only cookie first.
+  // Note: cookie-parser must be registered in index.ts for this to work.
+  // If no cookie is present (common in dev due to SameSite/Secure), fall
+  // back to Authorization: Bearer <token> header to allow local testing.
+  let token = req.cookies?.token as string | undefined;
+  if (!token) {
+    const authHeader = req.headers['authorization'] || req.headers['Authorization'];
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim();
+    }
+  }
 
   if (!token) {
     // If no token, terminate request as Unauthorized

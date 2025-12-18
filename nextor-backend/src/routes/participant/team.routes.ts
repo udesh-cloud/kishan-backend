@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTeam, joinTeam, getMyTeam, acceptInvite, getAllTeamMembers, removeMember, sendNewInvite, updateTeamDetailsController, getTeamDetailsController } from "../../controllers/participant/team.controller";
+import { createTeam, joinTeam, getMyTeam, acceptInvite, getAllTeamMembers, getMyTeamMembers, removeMember, sendNewInvite, updateTeamDetailsController, getTeamDetailsController } from "../../controllers/participant/team.controller";
 import { verifyAuthToken } from "../../middlewares/authMiddleware";
 import { requireRole } from "../../middlewares/roleMiddleware";
 import { requireHackathonId } from "../../middlewares/requireHackathon.middleware";
@@ -28,6 +28,9 @@ router.post("/member/add", requireRole(['participant']), requireHackathonId, req
 router.post("/accept-invite", requireRole(['participant']), requireHackathonId, acceptInvite);
 
 // Team CRUD Management Routes
+// Provide a dedicated route for the current user's team members to avoid 'me' being interpreted as a UUID
+router.get("/me/members", requireRole(['participant', 'admin', 'judge']), requireHackathonId, getMyTeamMembers);
+
 router.get("/:teamId/members", requireRole(['participant', 'admin', 'judge']), getAllTeamMembers); // Read
 // router.post("/:teamId/remove-member", requireRole(['participant']), removeMember); // Delete
 

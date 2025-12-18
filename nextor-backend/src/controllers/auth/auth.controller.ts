@@ -1,4 +1,4 @@
-import { Request, Response } from "express";
+import { Request, Response, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
@@ -13,10 +13,16 @@ import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 dotenv.config();
 
 // Standard JWT options for the HTTP-Only cookie (7 days)
-export const COOKIE_OPTIONS = {
+const sameSiteValue: boolean | "none" | "lax" | "strict" =
+  process.env.NODE_ENV === "production" ? "none" : "lax";
+
+export const COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
+  // In production we need Secure + SameSite=None for cross-site cookies to work.
+  // During local development, Secure cannot be true on http://localhost, and
+  // browsers will reject SameSite=None without Secure. Use 'lax' locally.
   secure: process.env.NODE_ENV === "production",
-  sameSite: "none" as const,
+  sameSite: sameSiteValue,
   path: "/",
   maxAge: 60 * 60 * 24 * 7 * 1000, // 7 days in milliseconds
 };
@@ -165,20 +171,37 @@ export const login = async (req: Request, res: Response): Promise<any> => {
     });
 
     // E. Set the token as an HttpOnly cookie
-    res.cookie("token", token, COOKIE_OPTIONS);
+    res.cookie("token", token, COOKIE_OPTIONS as any);
+        
+      // Log the Set-Cookie header for debugging local dev cookie issues
+      try {
+        const setCookieHeader = res.getHeader('Set-Cookie');
+        console.log('Login response Set-Cookie header:', setCookieHeader);
+      } catch (err) {
+        // ignore
+      }
 
     // F. Respond with user/profile data (excluding password hash)
-    return res.status(200).json({
-      message: "Login successful",
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        firstName: profile?.first_name,
-        lastName: profile?.last_name,
-        avatar: profile?.avatar_url
-      },
-    });
+      // In development provide the raw token in the JSON response as a
+      // fallback so the client can use Authorization header when cookies
+      // are blocked by browser SameSite/Secure requirements.
+      const responsePayload: any = {
+        message: "Login successful",
+        user: {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          firstName: profile?.first_name,
+          lastName: profile?.last_name,
+          avatar: profile?.avatar_url,
+        },
+      };
+
+      if (process.env.NODE_ENV !== "production") {
+        responsePayload.token = token;
+      }
+
+      return res.status(200).json(responsePayload);
 
   } catch (error: any) {
     console.error("Login Error:", error.message);
@@ -191,7 +214,7 @@ export const login = async (req: Request, res: Response): Promise<any> => {
 
 export const logout = async (req: Request, res: Response): Promise<any> => {
   // Clear the HttpOnly cookie that stores the JWT
-  res.clearCookie("token", COOKIE_OPTIONS);
+  res.clearCookie("token", COOKIE_OPTIONS as any);
   
   return res.status(200).json({ message: "Logged out successfully" });
 };

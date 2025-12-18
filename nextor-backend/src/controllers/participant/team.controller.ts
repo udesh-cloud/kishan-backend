@@ -11,9 +11,9 @@ export const createTeam = async (req: AuthenticatedRequest, res: Response): Prom
   try {
     const userId = req.user!.id;
         const { name } = req.body;
-        const hackathonId = (req as any).hackathonId || (req.body?.hackathonId as string) || (req.query?.hackathonId as string) || (req.headers['x-hackathon-id'] as string) || undefined;
+        const hackathonId = (req as any).hackathonId;
 
-        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide as query param, request body, or x-hackathon-id header." });
+        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide x-hackathon-id header (middleware required)." });
 
     if (!name) return res.status(400).json({ message: "Team name is required" });
 
@@ -245,8 +245,8 @@ export const acceptInvite = async (req: AuthenticatedRequest, res: Response): Pr
     if (new Date(invite.expires_at) < new Date()) return res.status(410).json({ message: "Invitation expired." });
 
         // Validate hackathon scope for this acceptance
-        const hackathonId = (req as any).hackathonId || (req.body?.hackathonId as string) || (req.query?.hackathonId as string) || (req.headers['x-hackathon-id'] as string) || undefined;
-        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide as query param, request body, or x-hackathon-id header." });
+        const hackathonId = (req as any).hackathonId;
+        if (!hackathonId) return res.status(400).json({ message: "Missing required parameter: hackathonId. Provide x-hackathon-id header (middleware required)." });
 
     // B. Check if Team is full
     const { data: team, error: teamError } = await supabase
@@ -375,6 +375,32 @@ export const getAllTeamMembers = async (req: AuthenticatedRequest, res: Response
 
         return res.status(200).json({ members });
     } catch (error: any) {
+        return res.status(500).json({ message: "Server Error", error: error.message });
+    }
+};
+
+// GET /api/teams/me/members - get members of the current user's team
+export const getMyTeamMembers = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    try {
+        const userId = req.user!.id;
+
+        // Find the team the user belongs to
+        const { data: membership, error: memError } = await supabase
+            .from("TeamMembers")
+            .select("team_id")
+            .eq("user_id", userId)
+            .maybeSingle();
+
+        if (memError) throw memError;
+        if (!membership) return res.status(404).json({ message: "User is not in a team", members: [] });
+
+        const teamId = membership.team_id;
+
+        const members = await getTeamMembers(teamId);
+
+        return res.status(200).json({ members });
+    } catch (error: any) {
+        console.error("Service Error [getMyTeamMembers]:", error.message);
         return res.status(500).json({ message: "Server Error", error: error.message });
     }
 };

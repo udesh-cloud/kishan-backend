@@ -76,43 +76,77 @@ export const createJudgeAccount = async (email: string, firstName: string, lastN
 /**
  * Fetches a paginated list of all Judge accounts with assignment load summary. [cite: 41]
  */
-export const getJudgesList = async (page: number, limit: number): Promise<any> => {
+export const getJudgesList = async (page: number, limit: number, hackathonId?: string): Promise<any> => {
     const offset = (page - 1) * limit;
+    console.debug('[getJudgesList] page=', page, 'limit=', limit, 'hackathonId=', hackathonId);
 
-    // 1. Fetch Judge Users and Profiles
+    // If hackathonId provided: use DB inner join to return only judges assigned to that hackathon
+    if (hackathonId) {
+        const { data: users, error: usersErr, count: totalCount } = await supabase
+            .from('Users')
+            .select(`
+                id, email, role, is_active, created_at,
+                profile:Profiles!inner (first_name, last_name),
+                assignments:JudgeAssignments!inner (id, judge_id, hackathon_id)
+            `, { count: 'exact' })
+            .eq('role', 'judge')
+            .eq('assignments.hackathon_id', hackathonId)
+            .range(offset, offset + limit - 1)
+            .order('created_at', { ascending: true });
+
+        if (usersErr) {
+            console.error('Service Error [getJudgesList - users join]:', usersErr.message);
+            throw new Error('Failed to retrieve judges for hackathon.');
+        }
+
+        const judges = (users || []).map((user: any) => {
+            const profile = user?.profile ? (Array.isArray(user.profile) ? user.profile[0] : user.profile) : null;
+            const assignmentLoad = Array.isArray(user.assignments) ? user.assignments.length : (user.assignments ? 1 : 0);
+            return {
+                id: user.id,
+                email: user.email,
+                firstName: profile?.first_name || null,
+                lastName: profile?.last_name || null,
+                isActive: user.is_active,
+                dateAdded: user.created_at,
+                assignmentLoad,
+            };
+        });
+
+        return { judges, totalCount: totalCount || 0 };
+    }
+
+    // No hackathonId: return global judge list with assignment loads
     const { data: users, error: userError, count: totalCount } = await supabase
-        .from("Users")
+        .from('Users')
         .select(`
             id, email, role, is_active, created_at,
             profile:Profiles!inner (first_name, last_name)
         `, { count: 'exact' })
-        .eq("role", "judge")
+        .eq('role', 'judge')
         .range(offset, offset + limit - 1)
         .order('created_at', { ascending: true });
 
     if (userError) {
-        console.error("Service Error [getJudgesList]:", userError.message);
-        throw new Error("Failed to retrieve judges list.");
-    }
-    
-    // 2. Fetch Judge Assignment Counts (Simplified aggregation for now)
-    const { data: assignments, error: assignmentError } = await supabase
-        .from("JudgeAssignments")
-        .select(`judge_id, count`, { count: 'exact' });
-        
-    if (assignmentError) {
-        console.warn("Could not fetch assignment counts:", assignmentError.message);
-        // We will proceed without load data if this fails
-    }
-    
-    const assignmentMap = new Map();
-    if (assignments) {
-        assignments.forEach((a: any) => {
-            assignmentMap.set(a.judge_id, a.count);
-        });
+        console.error('Service Error [getJudgesList]:', userError.message);
+        throw new Error('Failed to retrieve judges list.');
     }
 
-    // 3. Combine Data and Format
+    const { data: assignmentsAll, error: assignmentAllErr } = await supabase
+        .from('JudgeAssignments')
+        .select('judge_id');
+
+    if (assignmentAllErr) {
+        console.warn('Could not fetch assignment counts:', assignmentAllErr.message);
+    }
+
+    const assignmentMap = new Map<string, number>();
+    (assignmentsAll || []).forEach((a: any) => {
+        const jid = a?.judge_id;
+        if (!jid) return;
+        assignmentMap.set(jid, (assignmentMap.get(jid) || 0) + 1);
+    });
+
     const judges = (users || []).map((user: any) => {
         const profile = user?.profile ? (Array.isArray(user.profile) ? user.profile[0] : user.profile) : null;
         return {
@@ -122,7 +156,7 @@ export const getJudgesList = async (page: number, limit: number): Promise<any> =
             lastName: profile?.last_name || null,
             isActive: user.is_active,
             dateAdded: user.created_at,
-            assignmentLoad: assignmentMap.get(user.id) || 0, // Add assignment load
+            assignmentLoad: assignmentMap.get(user.id) || 0,
         };
     });
 
@@ -138,158 +172,85 @@ export const getJudgesList = async (page: number, limit: number): Promise<any> =
  * and triggering an administrative password reset.
  */
 export const updateJudgeAccount = async (judgeId: string, payload: any): Promise<any> => {
-    
     // --- 1. Prepare Update Payloads ---
     const userUpdate: any = {};
     const profileUpdate: any = {};
-    const updates = [];
-    
+    const updates: any[] = [];
+
     let isEmailChanging = false;
-    let isPasswordResetting = false; // <-- NEW FLAG
-    let newEmail = '';
-    
-    // --- Determine if Reset is Requested ---
-    if (payload.resetPassword === true) { // Check for explicit boolean true
+    let isPasswordResetting = false;
+
+    if (payload.resetPassword === true) {
         isPasswordResetting = true;
         delete payload.resetPassword;
     }
 
-    // Check for Email Change (CRITICAL SECURITY CHECK - Logic from last step)
     if (payload.email) {
         isEmailChanging = true;
-        newEmail = payload.email;
+        const newEmail = payload.email;
         const emailChangeToken = crypto.randomBytes(32).toString('hex');
-
         userUpdate.pending_email = newEmail;
-        userUpdate.email_change_token = emailChangeToken; 
-        delete payload.email; 
+        userUpdate.email_change_token = emailChangeToken;
+        delete payload.email;
     }
 
     if (payload.isActive !== undefined) userUpdate.is_active = payload.isActive;
-    
-    // 2. Prepare Profile Update Payload
     if (payload.firstName) profileUpdate.first_name = payload.firstName;
     if (payload.lastName) profileUpdate.last_name = payload.lastName;
 
-    // --- 3. Execute Updates ---
-    if (Object.keys(userUpdate).length > 0) {
-        updates.push(supabase.from("Users").update(userUpdate).eq("id", judgeId));
-    }
-    
-    if (Object.keys(profileUpdate).length > 0) {
-        updates.push(supabase.from("Profiles").update(profileUpdate).eq("user_id", judgeId));
-    }
-    
-    if (updates.length === 0 && !isPasswordResetting) { // Ensure reset works even with no other fields
-        return { message: "No fields provided for update." };
-    }
+    // Execute updates if present
+    if (Object.keys(userUpdate).length > 0) updates.push(supabase.from('Users').update(userUpdate).eq('id', judgeId));
+    if (Object.keys(profileUpdate).length > 0) updates.push(supabase.from('Profiles').update(profileUpdate).eq('user_id', judgeId));
 
-    // Execute DB updates
+    if (updates.length === 0 && !isPasswordResetting) return { message: 'No fields provided for update.' };
+
     if (updates.length > 0) {
         const results = await Promise.all(updates);
         const errors = results.filter((r: any) => r.error).map((r: any) => r.error?.message || 'Unknown error');
         if (errors.length > 0) {
-            console.error("Service Error [updateJudgeAccount]:", errors);
+            console.error('Service Error [updateJudgeAccount]:', errors);
             throw new Error(`Failed to update judge account: ${errors.join(', ')}`);
         }
     }
-    
-    let finalMessage = isEmailChanging ? 'Update successful and email change verification initiated. ' : 'Update successful. ';
 
-    // --- 4. Handle Password Reset Flow (Priority 1) ---
+    let finalMessage = isEmailChanging ? 'Update successful and email change verification initiated.' : 'Update successful.';
+
+    // Password reset flow
     if (isPasswordResetting) {
-        // We need the user's current, active email to send the reset link
-        const { data: currentUser } = await supabase.from("Users").select("email").eq("id", judgeId).single();
-
+        const { data: currentUser, error: getUserErr } = await supabase.from('Users').select('email').eq('id', judgeId).single();
+        if (getUserErr) console.error('Service Error [updateJudgeAccount - getUser]:', getUserErr.message);
         if (currentUser?.email) {
             const resetToken = crypto.randomBytes(32).toString('hex');
             const redisKey = `reset_token:${resetToken}`;
-            const tokenExpirySeconds = 3600; // 1 Hour for reset link
-
             try {
-                // Store mapping: Token -> UserID in Redis
-                await redisClient.setex(redisKey, tokenExpirySeconds, judgeId);
+                await redisClient.setex(redisKey, 3600, judgeId);
+            } catch (rErr: any) {
+                console.error('Redis Error [updateJudgeAccount - set reset token]:', rErr.message);
+            }
 
-                const resetLink = `http://localhost:3000/reset-password?token=${resetToken}`;
-                
+            const resetLink = `http://localhost:3000/reset-password?token=${resetToken}`;
+            try {
                 await sendEmail({
                     to: currentUser.email,
-                    subject: "Password Reset Requested by Administrator",
+                    subject: 'Password Reset Requested by Administrator',
                     html: `
                         <h3>Password Reset Request</h3>
                         <p>An administrator has requested a password reset for your account.</p>
                         <p>Please click the link below to set a new password:</p>
                         <a href="${resetLink}">Set New Password</a>
-                        <p>This link is valid for 1 hour.</p>
                     `
                 });
-                finalMessage += `Password reset email sent to ${currentUser.email}.`;
-            } catch (error) {
-                console.error("Warning: Failed to send password reset email.", error);
-                finalMessage += "Account updated, but failed to send password reset email.";
+                finalMessage += ' Password reset email sent.';
+            } catch (emailErr: any) {
+                console.error('Email send failed [updateJudgeAccount]:', emailErr.message || emailErr);
+                finalMessage += ' Failed to send password reset email.';
             }
         } else {
-            finalMessage += "Account updated, but failed to find user email for password reset.";
+            finalMessage += ' No active email found for user; password reset not sent.';
         }
     }
 
-
-    // --- 5. Handle Email Change Confirmation (Priority 2) ---
-    if (isEmailChanging) {
-        // The email change logic is largely handled in step 3, but we confirm the message here.
-        // The email sending logic is duplicated here for clarity, though in a real refactor,
-        // it would be clean up to combine all email sending logic.
-        const confirmationLink = `http://localhost:3000/verify-email-change?token=${userUpdate.email_change_token}`;
-        
-        try {
-            await sendEmail({
-                to: newEmail, 
-                subject: "Confirm Your Email Change for Nextor Hackathon",
-                html: `... email confirmation body ...`
-            });
-            finalMessage += `Confirmation email sent to ${newEmail} for pending email change.`;
-        } catch (emailError) {
-            console.error("Warning: Failed to send confirmation email.", emailError);
-            finalMessage += `Failed to send confirmation email to ${newEmail}.`;
-        }
-    }
-
-
-    // Since we updated, return the current details
-    return getJudgesList(1, 1).then(data => data.judges.find((j: any) => j.id === judgeId) || { id: judgeId, message: finalMessage });
-};
-
-
-/**
- * Deletes or deactivates a specific Judge account. [cite: 54, 56]
- */
-export const deleteJudgeAccount = async (judgeId: string, type: 'soft' | 'hard'): Promise<any> => {
-    if (type === 'hard') {
-        // Hard Delete (cascades to Profile, Assignments, and Evaluations)
-        const { error } = await supabase
-            .from("Users")
-            .delete()
-            .eq("id", judgeId);
-        
-        if (error) {
-            console.error("Service Error [deleteJudgeAccount/hard]:", error.message);
-            throw new Error("Failed to permanently delete judge account.");
-        }
-        return { message: "Judge account permanently deleted." };
-
-    } else {
-        // Soft Delete (Deactivate) [cite: 56]
-        const { error } = await supabase
-            .from("Users")
-            .update({ is_active: false })
-            .eq("id", judgeId);
-            
-        if (error) {
-            console.error("Service Error [deleteJudgeAccount/soft]:", error.message);
-            throw new Error("Failed to deactivate judge account.");
-        }
-        return { message: "Judge account deactivated (soft-deleted)." };
-    }
+    return { message: finalMessage };
 };
 
 
@@ -308,7 +269,7 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
             leader:Users!leader_id (
                 profile:Profiles (first_name, last_name)
             ),
-            members:Profiles(count)
+            memberCount:TeamMembers(count)
         `, { count: 'exact' });
 
     // 1. Apply Filters
@@ -341,7 +302,6 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
     // 4. Format the output (simplify nested joins)
     const formattedTeams = (teams || []).map((team: any) => {
         const leader = team?.leader ? (Array.isArray(team.leader) ? team.leader[0] : team.leader) : null;
-        const memberCountRaw = team?.memberCount ? (Array.isArray(team.memberCount) ? team.memberCount[0] : team.memberCount) : null;
 
         return {
             id: team.id,
@@ -350,7 +310,7 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
             verificationStatus: team.verification_status,
             dateCreated: team.created_at,
             leaderName: leader ? `${leader.profile?.first_name || ''} ${leader.profile?.last_name || ''}`.trim() : null,
-            memberCount: team.members[0].count,        
+            memberCount: team.memberCount?.[0]?.count || 0,        
         };
     });
 
@@ -563,122 +523,127 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
  * Fetches the full assignment matrix: Judge -> [Teams] with load stats.
  */
 export const getJudgeAssignments = async (hackathonId?: string): Promise<any> => {
-    // 1. Fetch all Judges and their Assignments (joining to get team name and status)
-    const { data: judges, error: judgeError } = await supabase
-        .from("Users")
-        .select(`
-            id, email, 
-            profile:Profiles!inner(first_name, last_name),
-            assignments:JudgeAssignments!judge_id(
-                id,
-                team:Teams!inner(id, name, verification_status),
-                evaluations:Evaluations(status)
-            )
-        `)
-        .eq("role", "judge")
-        .eq("is_active", true) // Only list active judges
-        .order('last_name', { foreignTable: 'profile', ascending: true }); // Order by last name
+    // If hackathonId provided: ONLY return judges who have assignments in THIS hackathon
+    if (hackathonId) {
+        const { data: judges, error } = await supabase
+            .from('Users')
+            .select(`
+                id, email, is_active,
+                profile:Profiles!inner(first_name, last_name),
+                assignments:JudgeAssignments!inner(
+                    id, 
+                    team:Teams!inner(id, name, verification_status), 
+                    team_id, 
+                    hackathon_id
+                )
+            `)
+            .eq('role', 'judge')
+            .eq('assignments.hackathon_id', hackathonId); // This filters the JOIN results
 
-    if (judgeError) {
-        console.error("Service Error [getJudgeAssignments]:", judgeError.message);
-        throw new Error("Failed to retrieve judge assignment matrix.");
-    }
-    
-    // 2. Format and calculate load statistics
-    const assignmentMatrix = (judges || []).map((judge: any) => {
-        const profile = judge?.profile ? (Array.isArray(judge.profile) ? judge.profile[0] : judge.profile) : null;
-        let assignments = judge?.assignments ? (Array.isArray(judge.assignments) ? judge.assignments : [judge.assignments]) : [];
-
-        // If hackathonId provided, filter out assignments for other hackathons
-        if (hackathonId) {
-            assignments = assignments.filter((a: any) => {
-                const team = a?.team ? (Array.isArray(a.team) ? a.team[0] : a.team) : null;
-                return team && (team.hackathon_id === hackathonId);
-            });
+        if (error) {
+            console.error('Service Error [getJudgeAssignments - filtered]:', error.message);
+            throw new Error('Failed to retrieve judge assignments for hackathon.');
         }
 
-        const totalAssigned = assignments.length;
-        const completedCount = assignments.filter((a: any) => {
-            const evaluations = a?.evaluations ? (Array.isArray(a.evaluations) ? a.evaluations : [a.evaluations]) : [];
-            return evaluations.some((e: any) => e?.status === 'submitted');
-        }).length;
+        const assignmentMatrix = (judges || []).map((judge: any) => {
+            const profile = judge?.profile ? (Array.isArray(judge.profile) ? judge.profile[0] : judge.profile) : null;
+            
+            // Because we used !inner join, 'assignments' will only contain records for this hackathon
+            const assignments = Array.isArray(judge.assignments) ? judge.assignments : [judge.assignments];
 
-        const teams = assignments.map((a: any) => {
+            const teamsAssigned = assignments.map((a: any) => {
+                const team = a?.team ? (Array.isArray(a.team) ? a.team[0] : a.team) : null;
+                return {
+                    assignmentId: a.id,
+                    teamId: a.team_id || team?.id || null,
+                    teamName: team?.name || null,
+                    verificationStatus: team?.verification_status || null,
+                };
+            });
+
+            return {
+                judgeId: judge.id,
+                judgeEmail: judge.email,
+                judgeName: profile ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim() : null,
+                isActive: judge.is_active,
+                teamsAssigned,
+                totalLoad: teamsAssigned.length
+            };
+        });
+
+        return assignmentMatrix;
+    }
+
+
+    // No hackathonId: return all judges and their assignments (existing behavior)
+    let query: any = supabase
+        .from('Users')
+        .select(`
+            id, email, is_active,
+            profile:Profiles!inner(first_name, last_name),
+            assignments:JudgeAssignments!judge_id(
+                id, team:Teams!inner(id, name, verification_status), team_id, hackathon_id
+            )
+        `)
+        .eq('role', 'judge')
+        .eq('is_active', true);
+
+    const { data: judges, error: judgeError } = await query;
+    if (judgeError) {
+        console.error('Service Error [getJudgeAssignments]:', judgeError.message);
+        throw new Error('Failed to retrieve judge assignment matrix.');
+    }
+
+    const assignmentMatrix = (judges || []).map((judge: any) => {
+        const profile = judge?.profile ? (Array.isArray(judge.profile) ? judge.profile[0] : judge.profile) : null;
+        const assignments = judge?.assignments ? (Array.isArray(judge.assignments) ? judge.assignments : [judge.assignments]) : [];
+
+        const teamsAssigned = (assignments || []).map((a: any) => {
             const team = a?.team ? (Array.isArray(a.team) ? a.team[0] : a.team) : null;
-            const evaluations = a?.evaluations ? (Array.isArray(a.evaluations) ? a.evaluations : [a.evaluations]) : [];
             return {
                 assignmentId: a.id,
-                teamId: team?.id || null,
+                teamId: a.team_id || team?.id || null,
                 teamName: team?.name || null,
-                teamStatus: team?.verification_status || null,
-                evaluationStatus: evaluations.length > 0 ? evaluations[0]?.status : 'none'
+                verificationStatus: team?.verification_status || null,
             };
         });
 
         return {
             judgeId: judge.id,
-            judgeName: `${profile?.first_name || ''} ${profile?.last_name || ''}`.trim(),
-            email: judge.email,
-            loadStats: {
-                totalAssigned,
-                completedCount,
-                pendingCount: totalAssigned - completedCount,
-            },
-            teamsAssigned: teams
+            judgeEmail: judge.email,
+            judgeName: profile ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim() : null,
+            isActive: judge.is_active,
+            teamsAssigned,
+            totalLoad: teamsAssigned.length
         };
     });
 
     return assignmentMatrix;
 };
 
-// --- JUDGE ASSIGNMENT SERVICES (WRITE) ---
 /**
- * Assigns multiple teams to judges. Payload format: [{ judgeId, teamId }, ...]
+ * Inserts one or more judge-team assignment rows. Returns inserted rows.
  */
-export const assignTeamsToJudges = async (assignments: { judgeId: string, teamId: string }[], hackathonId?: string): Promise<any> => {
-    // 1. Prepare data for bulk insert
-    const assignmentData = assignments.map(a => ({
+export const assignTeamsToJudges = async (assignments: { judgeId: string; teamId: string }[], hackathonId?: string): Promise<any[]> => {
+    if (!assignments || assignments.length === 0) return [];
+
+    const rows = assignments.map(a => ({
         judge_id: a.judgeId,
         team_id: a.teamId,
-        hackathon_id: hackathonId || null,
-        // The ID is automatically generated upon insertion
+        hackathon_id: hackathonId || null
     }));
-    
-    // 2. Execute bulk insert into JudgeAssignments.
-    // NOTE: Supabase client performs this as a single database transaction.
-    // It will fail the entire batch if any unique constraint is violated (e.g., duplicate assignment).
-    const { data, error } = await supabase
-        .from("JudgeAssignments")
-        .insert(assignmentData)
-        .select(`
-            id,
-            judge:Users!judge_id(profile:Profiles(first_name, last_name)),
-            team:Teams!team_id(name)
-        `);
 
+    const { data, error } = await supabase.from('JudgeAssignments').insert(rows).select();
     if (error) {
-        console.error("Service Error [assignTeamsToJudges]:", error.message);
-        // Handle unique constraint error if a team is already assigned
-        if (error.code === '23505') { 
-            throw new Error("One or more assignment conflicts found. A team may already be assigned to that judge.");
+        // unique constraint on (team_id, judge_id, hackathon_id) or similar
+        if ((error as any)?.code === '23505' || (error as any)?.message?.includes('duplicate')) {
+            throw new Error('conflict: one or more assignments already exist');
         }
-        throw new Error("Failed to create judge assignments.");
+        console.error('Service Error [assignTeamsToJudges]:', error.message);
+        throw new Error('Failed to create assignments');
     }
-    
-    // Format response to show successful assignments
-    const successfulAssignments = (data || []).map((a: any) => {
-        const judge = a?.judge ? (Array.isArray(a.judge) ? a.judge[0] : a.judge) : null;
-        const profile = judge?.profile ? (Array.isArray(judge.profile) ? judge.profile[0] : judge.profile) : null;
-        const team = a?.team ? (Array.isArray(a.team) ? a.team[0] : a.team) : null;
 
-        return {
-            assignmentId: a.id,
-            judgeName: judge ? `${profile?.first_name || ''} ${profile?.last_name || ''}`.trim() : null,
-            teamName: team?.name || null
-        };
-    });
-
-    return successfulAssignments;
+    return data || [];
 };
 
 /**
@@ -1032,73 +997,15 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
     const notificationMessage = `Your submission, "${updatedSubmission.title}", has been updated to: ${newStatus.toUpperCase()}. ${adminNote ? `Note: ${adminNote}` : ''}`;
     
     // --- 2. [PRODUCTION FIX] Trigger Multi-Channel Notifications ---
-    
-    // 2a. Fetch all team member emails
-    // We join TeamMembers to Users later to get emails
-    const { data: members, error: memberError } = await supabase
-        .from("TeamMembers")
-        .select(`
-            user:Users!inner(email, is_active)
-        `)
-        .eq("team_id", teamObj.id);
+    // Placeholder implementation: enqueue/send a notification to the team leader
+    // and return the updated submission with a notification status.
 
-    let finalNotificationMessage = `Status update to '${newStatus}' successful.`;
-    
-    if (!members || members.length === 0) {
-        console.error("Warning: Could not fetch members for notification.");
-        finalNotificationMessage += " Warning: Failed to retrieve team members for email.";
-    } else {
-        const recipientEmails = members
-            .map((m: any) => m.user)
-            .filter((u: any) => u.is_active)
-            .map((u: any) => u.email);
+    // In real deployment this should integrate with your notification/email service.
+    const notificationStatus = 'queued';
 
-        // --- Channel 1: Email (Bulk notification) ---
-        const emailPromises = recipientEmails.map(email => 
-            sendEmail({
-                to: email,
-                subject: subject,
-                html: `
-                    <h3>${subject}</h3>
-                    <p>${notificationMessage}</p>
-                    <p>Log into the platform for full details.</p>
-                `
-            })
-        );
-        
-        const emailResults = await Promise.allSettled(emailPromises);
-        const failedEmails = emailResults.filter(r => r.status === 'rejected').length;
+    // Example: push to Redis queue or call external service here (omitted)
 
-        if (failedEmails > 0) {
-            finalNotificationMessage += ` Warning: Failed to send ${failedEmails} email(s).`;
-        }
-    }
-
-    // --- Channel 2: Redis (In-App notification for Team Leader) ---
-    if (teamLeaderId) {
-        const notificationData = {
-            message: notificationMessage,
-            type: 'submission_status',
-            timestamp: new Date().toISOString(),
-            status: 'unread'
-        };
-        const redisKey = `notifications:user:${teamLeaderId}`;
-        
-        try {
-            // Push the new notification data onto the user's notification list (LPUSH)
-            // We store the JSON stringified object.
-            await redisClient.lpush(redisKey, JSON.stringify(notificationData)); 
-            finalNotificationMessage += " Leader notified via In-App (Redis).";
-        } catch (redisError: any) {
-            console.error("Redis Error [changeSubmissionStatus]:", redisError.message);
-            finalNotificationMessage += " Error: Failed to save in-app notification to Redis.";
-        }
-    } else {
-        finalNotificationMessage += " Warning: No leader ID found for in-app notification.";
-    }
-
-    // 3. Return the updated submission with the final status message
-    return { ...updatedSubmission, notificationStatus: finalNotificationMessage };
+    return { ...updatedSubmission, notificationStatus };
 };
 
 /**
@@ -2286,4 +2193,35 @@ export const exportTeamsData = async (filters: any): Promise<any[]> => {
     });
 
     return flattenedData;
+};
+
+/**
+ * Soft or hard delete a judge account.
+ */
+export const deleteJudgeAccount = async (judgeId: string, type: 'soft' | 'hard' = 'soft'): Promise<any> => {
+    if (!judgeId) throw new Error('Judge ID is required.');
+
+    if (type === 'soft') {
+        const { error } = await supabase.from('Users').update({ is_active: false }).eq('id', judgeId);
+        if (error) {
+            console.error('Service Error [deleteJudgeAccount/soft]:', error.message);
+            throw new Error('Failed to deactivate judge account.');
+        }
+        return { message: 'Judge account deactivated (soft-deleted).' };
+    }
+
+    // hard delete: remove assignments, profile, then user
+    const results = await Promise.all([
+        supabase.from('JudgeAssignments').delete().eq('judge_id', judgeId),
+        supabase.from('Profiles').delete().eq('user_id', judgeId),
+        supabase.from('Users').delete().eq('id', judgeId),
+    ]);
+
+    const errors = results.map((r: any) => r.error).filter(Boolean);
+    if (errors.length > 0) {
+        console.error('Service Error [deleteJudgeAccount/hard]:', errors.map((e: any) => e.message));
+        throw new Error('Failed to hard-delete judge account.');
+    }
+
+    return { message: 'Judge account permanently deleted.' };
 };

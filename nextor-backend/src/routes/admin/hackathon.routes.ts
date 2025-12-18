@@ -29,6 +29,8 @@ router.use(requireRole(["admin"]));
 router.post('/', createHackathonController);
 
 // 2. List My Events (Does NOT need check, it fetches *your* events)
+// Support both GET / and GET /my-hackathons for backward compatibility
+router.get('/', getMyHackathonsController);
 router.get('/my-hackathons', getMyHackathonsController);
 
 // 3. Manage Specific Event (NEEDS OWNER CHECK)

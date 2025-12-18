@@ -22,8 +22,11 @@ export const getPublicLeaderboardController = async (req: Request, res: Response
         // 3. CRITICAL: Pass true for isPublishedFilter
         const result = await getInternalLeaderboard(page, limit, filters, true); 
 
-        // Public endpoint returns the array directly, no need for totalCount/page metadata
-        return res.status(200).json(result.leaderboard);
+        // Return a consistent object shape with leaderboard array
+        return res.status(200).json({
+          message: 'Public leaderboard retrieved successfully.',
+          leaderboard: result
+        });
 
     } catch (error: any) {
         console.error("Controller Error [getPublicLeaderboardController]:", error.message);

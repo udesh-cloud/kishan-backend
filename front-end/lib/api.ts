@@ -24,6 +24,10 @@ function getHeaders(additionalHeaders: HeadersInit = {}): HeadersInit {
     if (hackathonId) {
       headers['x-hackathon-id'] = hackathonId;
     }
+    const devToken = localStorage.getItem('dev_token');
+    if (devToken) {
+      headers['Authorization'] = `Bearer ${devToken}`;
+    }
   }
   
   return headers;
@@ -52,6 +56,7 @@ export interface AuthResponse {
     lastName?: string;
     avatar?: string;
   };
+  token?: string;
   error?: string;
   field?: string;
 }
@@ -111,6 +116,16 @@ export async function login(data: LoginData): Promise<AuthResponse> {
         error: result.error || result.message,
         field: result.field,
       };
+    }
+
+    // Save development token (if backend provided one) so we can send it
+    // in Authorization header as a fallback when cookies are blocked.
+    if (typeof window !== 'undefined' && result?.token) {
+      try {
+        localStorage.setItem('dev_token', result.token);
+      } catch (e) {
+        // ignore storage errors
+      }
     }
 
     return result;
@@ -179,6 +194,7 @@ export async function getCurrentUser(): Promise<AuthResponse> {
     const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
       method: 'GET',
       credentials: 'include',
+      headers: getHeaders(),
     });
 
     const result = await response.json();
@@ -237,6 +253,7 @@ export async function getParticipantDashboard() {
 export async function getNotifications() {
   const response = await fetch(`${API_BASE_URL}/api/notifications`, {
     method: 'GET',
+    headers: getHeaders(),
     credentials: 'include',
   });
   const result = await response.json();
@@ -250,9 +267,7 @@ export async function markNotificationRead(notificationIds: string[]): Promise<{
   try {
     const response = await fetch(`${API_BASE_URL}/api/notifications/read`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ notificationIds }),
     });
@@ -368,6 +383,7 @@ export async function getJudgeSubmission(teamId: string): Promise<{ message: str
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/submission/${teamId}`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -384,6 +400,7 @@ export async function getMyReviews(): Promise<{ message: string; reviews?: any[]
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/my-reviews`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -401,6 +418,7 @@ export async function getEvaluationDraft(teamId: string): Promise<{ message: str
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/evaluation/${teamId}`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -423,9 +441,7 @@ export async function saveEvaluationDraft(teamId: string, data: {
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/evaluation/${teamId}/draft`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(data),
     });
@@ -473,9 +489,7 @@ export async function updateSubmittedEvaluation(teamId: string, data: {
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/evaluation/${teamId}/update`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(data),
     });
@@ -493,6 +507,7 @@ export async function getEvaluationStatus(teamId: string): Promise<{ message: st
   try {
     const response = await fetch(`${API_BASE_URL}/api/judge/evaluation/${teamId}/status`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -796,7 +811,8 @@ export async function adminGetAnnouncements(page: number = 1, limit: number = 10
 export async function getEventInfo() {
   const response = await fetch(`${API_BASE_URL}/api/event/info`, {
     method: 'GET',
-    credentials: 'include',
+    headers: getHeaders(),
+    credentials: 'include'
   });
   const result = await response.json();
   if (!response.ok) {
@@ -809,6 +825,7 @@ export async function getMyTeam() {
   const response = await fetch(`${API_BASE_URL}/api/teams/my-details`, {
     method: 'GET',
     credentials: 'include',
+      headers: getHeaders(),
   });
   const result = await response.json();
   if (!response.ok) {
@@ -868,6 +885,7 @@ export async function getTeamDetails(teamId?: string): Promise<{ team?: any; mes
       : `${API_BASE_URL}/api/teams/my-details`;
     const response = await fetch(url, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -928,8 +946,9 @@ export async function removeTeamMember(teamId: string, memberId: string): Promis
 export async function getMyTeamMembers(): Promise<{ members?: any[]; error?: string }> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/me/members`, {
-      method: 'GET',
-      credentials: 'include',
+      method: "GET",
+      headers: getHeaders(),
+      credentials: "include"
     });
     const result = await response.json();
     if (!response.ok) {
@@ -1097,6 +1116,7 @@ export async function getSubmissionDetails(submissionId: string): Promise<{ subm
   try {
     const response = await fetch(`${API_BASE_URL}/api/submissions/${submissionId}`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -1125,6 +1145,7 @@ export async function saveSubmissionDraft(data: {
 
     const response = await fetch(`${API_BASE_URL}/api/submissions`, {
       method: 'POST',
+      headers: getHeaders(),
       credentials: 'include',
       body: formData, // Don't set Content-Type header, browser will set it with boundary
     });
@@ -1147,9 +1168,7 @@ export async function updateSubmission(submissionId: string, updates: {
   try {
     const response = await fetch(`${API_BASE_URL}/api/submissions/${submissionId}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(updates),
     });
@@ -1168,6 +1187,7 @@ export async function finalizeSubmission(submissionId: string): Promise<{ messag
   try {
     const response = await fetch(`${API_BASE_URL}/api/submissions/${submissionId}/finalize`, {
       method: 'PUT',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();

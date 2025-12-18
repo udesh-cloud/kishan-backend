@@ -54,13 +54,8 @@ export const createHackathonController = async (req: AuthenticatedRequest, res: 
 export const getMyHackathonsController = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const adminId = req.user?.id;
-    const hackathonId = req.headers['x-hackathon-id'] as string; // Retrieve hackathonId from headers
-
-    if (!hackathonId) {
-      return res.status(400).json({ message: "Hackathon ID is required." });
-    }
-
-    // Join Hackathons via the Link Table
+    // Fetch all hackathons this admin manages. This is an entry-point route
+    // and should not require an x-hackathon-id header.
     const { data, error } = await supabase
       .from('HackathonAdmins')
       .select(`
@@ -68,8 +63,7 @@ export const getMyHackathonsController = async (req: AuthenticatedRequest, res: 
           id, name, status, submission_deadline, max_team_size, created_at
         )
       `)
-      .eq('admin_id', adminId)
-      .eq('hackathon_id', hackathonId); // Filter by hackathonId
+      .eq('admin_id', adminId);
 
     if (error) throw error;
 

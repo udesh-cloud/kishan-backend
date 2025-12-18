@@ -49,7 +49,8 @@ router.use(requireRole(["admin"]));
 router.post("/judge", createJudgeController); 
 
 // 2. GET /api/admin/judges (List Judges) [cite: 39, 40]
-router.get("/judges", getJudgesListController); 
+// This route is scoped to a selected hackathon and therefore requires the header
+router.get("/judges", requireHackathonId, getJudgesListController); 
 
 // 3. PATCH /api/admin/judge/:judgeId (Update Judge) [cite: 49, 50]
 router.patch("/judge/:judgeId", updateJudgeController);

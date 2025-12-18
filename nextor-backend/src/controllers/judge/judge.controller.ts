@@ -1,6 +1,7 @@
 import { Response } from "express";
 import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 import { getAssignedTeams, getJudgeDashboardSummary, getSubmissionForEvaluation, saveEvaluationDraft, getAssignmentId, getEvaluationByTeamId, submitFinalEvaluation, updateSubmittedEvaluation, getMyReviews } from "../../services/judge/judge.service";
+import { getJudgeEvents as getJudgeEventsService } from "../../services/judge/judge.service";
 import { validateScoreRanges } from "../../utils/evaluation.validation";
 import { aggregateJudgeScores } from "../../services/admin/admin.service";
 
@@ -48,7 +49,7 @@ export const getJudgeDashboardController = async (req: AuthenticatedRequest, res
     try {
         const judgeId = req.user!.id;
 
-        const hackathonId = (req as any).hackathonId || undefined;
+        const hackathonId = (req as any).hackathonId;
         // 1. Call Service to get counts
         const summary = await getJudgeDashboardSummary(judgeId, hackathonId);
 
@@ -329,5 +330,19 @@ export const getMyReviewsController = async (req: AuthenticatedRequest, res: Res
     } catch (error: any) {
         console.error("Controller Error [getMyReviewsController]:", error.message);
         return res.status(500).json({ message: "Server Error", details: error.message });
+    }
+};
+
+// GET /api/judge/events (List hackathons this judge has assignments in)
+export const getJudgeEventsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    try {
+        const judgeId = req.user!.id;
+
+        const events = await getJudgeEventsService(judgeId);
+
+        return res.status(200).json({ message: 'Judge events retrieved successfully.', events });
+    } catch (error: any) {
+        console.error('Controller Error [getJudgeEventsController]:', error.message);
+        return res.status(500).json({ message: 'Server Error', details: error.message });
     }
 };
