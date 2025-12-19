@@ -11,7 +11,7 @@ import cron from 'node-cron';
 /**
  * Creates a Judge account using a transaction and sends an invite email.
  */
-export const createJudgeAccount = async (email: string, firstName: string, lastName: string): Promise<any> => {
+export const createJudgeAccount = async (email: string, firstName: string, lastName: string, hackathonId?: string | null): Promise<any> => {
     
     // 1. Generate Placeholder Password (Secure Hash)
     const placeholderPassword = crypto.randomBytes(32).toString('hex');
@@ -66,6 +66,22 @@ export const createJudgeAccount = async (email: string, firstName: string, lastN
         console.error("Warning: Account created but email failed.", emailError);
     }
 
+    // 5. If a hackathonId was provided, auto-assign the judge to that event
+    if (hackathonId) {
+        try {
+            const { data: assignData, error: assignErr } = await supabase
+                .from('JudgeAssignments')
+                .insert([{ judge_id: user.id, hackathon_id: hackathonId }]);
+
+            if (assignErr) {
+                // Log but do not fail the entire flow — judge was created
+                console.error('Service Warning [createJudgeAccount - JudgeAssignments]:', assignErr.message);
+            }
+        } catch (assignEx: any) {
+            console.error('Service Exception [createJudgeAccount - assign]:', assignEx.message || assignEx);
+        }
+    }
+
     return {
         ...user,
         message: "Judge account created and invitation sent."
@@ -83,12 +99,8 @@ export const getJudgesList = async (page: number, limit: number, hackathonId?: s
     // If hackathonId provided: use DB inner join to return only judges assigned to that hackathon
     if (hackathonId) {
         const { data: users, error: usersErr, count: totalCount } = await supabase
-            .from('Users')
-            .select(`
-                id, email, role, is_active, created_at,
-                profile:Profiles!inner (first_name, last_name),
-                assignments:JudgeAssignments!inner (id, judge_id, hackathon_id)
-            `, { count: 'exact' })
+                .from('Users')
+                .select("id, email, role, is_active, created_at,\n                profile:Profiles!inner (first_name, last_name),\n                assignments:JudgeAssignments!inner (id, judge_id, hackathon_id)", { count: 'exact' })
             .eq('role', 'judge')
             .eq('assignments.hackathon_id', hackathonId)
             .range(offset, offset + limit - 1)
@@ -264,13 +276,7 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
 
     let query = supabase
         .from("Teams")
-        .select(`
-            id, name, city, verification_status, created_at,
-            leader:Users!leader_id (
-                profile:Profiles (first_name, last_name)
-            ),
-            memberCount:TeamMembers(count)
-        `, { count: 'exact' });
+        .select("id, name, city, verification_status, created_at,\n            leader:Users!leader_id (\n                profile:Profiles (first_name, last_name)\n            ),\n            memberCount:TeamMembers(count)", { count: 'exact' });
 
     // 1. Apply Filters
     if (filters.status) {
@@ -322,52 +328,52 @@ export const getTeamsListAdmin = async (page: number, limit: number, filters: an
  */
 export const getTeamProfileAdmin = async (teamId: string, hackathonId?: string): Promise<any> => {
     // 1. Fetch main team data with members, submissions, and judge assignments
+    // Use left/outer join for `members` so the team row is returned even when
+    // there are no members. Using `!inner` would perform an inner join which
+    // excludes the team when members are absent.
     let query = supabase
         .from("Teams")
-        .select(`
-            id, name, city, verification_status, project_category, created_at, admin_notes,
-            
-            members:Profiles!inner(
-                user:Users!user_id(id, email, role),
-                first_name, last_name, avatar_url
-            ),
-            
-            submissions:Submissions(
-                id, status, submitted_at, repo_url
-            ),
-            
-            assignments:JudgeAssignments(
-                judge:Users!judge_id(profile:Profiles(first_name, last_name))
-            ),
-            
-            evaluations:Evaluations(
-                id, status, score_innovation, score_feasibility, score_execution, score_presentation, comments
-            )
-        `)
+        .select("id, name, city, verification_status, project_category, created_at, admin_notes,\n            members:TeamMembers(\n                user:Users!user_id(id, email, role, profile:Profiles(first_name, last_name, avatar_url)),\n                joined_at\n            ),\n            submissions:Submissions(\n                id, status, submitted_at, repo_url\n            ),\n            assignments:JudgeAssignments(\n                judge:Users!judge_id(profile:Profiles(first_name, last_name))\n            ),\n            evaluations:Evaluations(\n                id, status, score_innovation, score_feasibility, score_execution, score_presentation, comments\n            )")
         .eq("id", teamId);
 
     if (hackathonId) query = query.eq('hackathon_id', hackathonId);
 
-    const { data: team, error } = await query.single();
+    const { data, error } = await query;
 
     if (error) {
         console.error("Service Error [getTeamProfileAdmin]:", error.message);
-        // Note: For 404, the controller will handle the error message based on !team
         throw new Error("Failed to retrieve team profile.");
     }
-    
+
+    // Normalize response: Supabase may return an array of rows when joins are present.
+    // If multiple rows are returned, pick the first one (the requested team) and
+    // proceed to format members/assignments. This prevents `.single()` coercion errors
+    // caused by joined-result expansion.
+    let team = null as any;
+    if (Array.isArray(data)) {
+        team = data.length > 0 ? data[0] : null;
+    } else {
+        team = data || null;
+    }
+
     if (!team) return null;
 
     // 2. Simple reformatting (e.g., pulling members/assignment data up)
     const formattedTeam = {
         ...team,
         members: (team.members || []).map((m: any) => {
-            const user = m?.user ? (Array.isArray(m.user) ? m.user[0] : m.user) : null;
+            // TeamMembers row with nested user and profile
+            const memberRow = m || {};
+            const user = memberRow.user ? (Array.isArray(memberRow.user) ? memberRow.user[0] : memberRow.user) : null;
+            const profile = user?.profile ? (Array.isArray(user.profile) ? user.profile[0] : user.profile) : null;
             return {
-                ...m,
+                userId: user?.id || null,
                 email: user?.email || null,
-                role: user?.role || null,
-                userId: user?.id || null
+                firstName: profile?.first_name || null,
+                lastName: profile?.last_name || null,
+                avatarUrl: profile?.avatar_url || null,
+                joinedAt: memberRow.joined_at || null,
+                role: user?.role || null
             };
         }),
         assignedJudges: (team.assignments || []).map((a: any) => {
@@ -441,42 +447,34 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
 
     if (action === 'approve') {
         newStatus = 'verified';
-        notificationMessage = `Congratulations! Your team, ${teamId}, has been successfully verified for the event.`;
+        notificationMessage = "Congratulations! Your team has been successfully verified for the event.";
     } else if (action === 'reject') {
         newStatus = 'rejected';
-        notificationMessage = `Important: Your team, ${teamId}, has been marked as rejected. Please contact support.`;
+        notificationMessage = "Important: Your team has been marked as rejected. Please contact support.";
     } else {
         throw new Error("Invalid verification action specified.");
     }
 
-    // 1. Execute Atomic Update
-    let query = supabase
+    // 1. Execute Update to change verification status
+    const { data: updatedTeam, error: updateError } = await supabase
         .from("Teams")
-        .update({
-            verification_status: newStatus,
-            admin_notes: `Status updated by Admin ${adminId} to '${newStatus}' at ${new Date().toISOString()}`,
-            // In a real app, you would update a 'verified_at' timestamp field as well.
-        })
-        .eq("id", teamId);
+        .update({ verification_status: newStatus })
+        .eq("id", teamId)
+        .select()
+        .single();
 
-    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
-
-    const { data: updatedTeam, error } = await query.select().single();
-
-    if (error) {
-        console.error("Service Error [verifyTeamAdmin]:", error.message);
-        throw new Error(`Failed to change team verification status to ${newStatus}.`);
+    if (updateError || !updatedTeam) {
+        console.error("Service Error [verifyTeamAdmin]:", updateError?.message);
+        throw new Error("Failed to update team verification status.");
     }
 
-    // 2a. Fetch all active members' emails for the updated team
+    // 2. Fetch team members for notification
     const { data: members, error: memberError } = await supabase
         .from("TeamMembers")
-        .select(`
-            user:Users!inner(email, is_active)
-        `)
+        .select('user:Users!user_id(id,email,is_active)')
         .eq("team_id", teamId);
         
-    let finalMessage = `Status update to '${newStatus}' successful.`;
+    let finalMessage = "Status update to " + newStatus + " successful.";
 
     if (memberError || !members || members.length === 0) {
         finalMessage += " Warning: Failed to retrieve team members for notification.";
@@ -484,22 +482,20 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
     } else {
         const recipientEmails = members
             .map((m: any) => m.user)
-            .filter((u: any) => u.is_active)
+            .filter((u: any) => u && u.is_active)
             .map((u: any) => u.email);
 
         // 2b. Dispatch emails (Fire-and-Forget using Promise.allSettled)
-        console.log(`[EMAIL SERVICE] Sending team status update to ${recipientEmails.length} recipients...`);
+        console.log("[EMAIL SERVICE] Sending team status update to " + recipientEmails.length + " recipients...");
 
-        const emailPromises = recipientEmails.map(email => 
+        const emailPromises = recipientEmails.map((email: string) => 
             sendEmail({
                 to: email,
-                subject: `Team Status Update: ${newStatus.toUpperCase()}`,
-                html: `
-                    <h3>${notificationMessage}</h3>
-                    <p>Your team's registration status has been officially updated by the administration.</p>
-                    <p>Status: <strong>${newStatus.toUpperCase()}</strong></p>
-                    <p>If you have any questions, please contact the hackathon support team.</p>
-                `
+                subject: "Team Status Update: " + newStatus.toUpperCase(),
+                html: "<h3>" + notificationMessage + "</h3>" +
+                    "<p>Your team's registration status has been officially updated by the administration.</p>" +
+                    "<p>Status: <strong>" + newStatus.toUpperCase() + "</strong></p>" +
+                    "<p>If you have any questions, please contact the hackathon support team.</p>"
             })
         );
         
@@ -508,8 +504,8 @@ export const verifyTeamAdmin = async (teamId: string, action: 'approve' | 'rejec
         const failedCount = results.filter(r => r.status === 'rejected').length;
 
         if (failedCount > 0) {
-            finalMessage += ` Warning: Failed to send ${failedCount} email(s) to team members. DB record saved.`;
-            console.error(`Warning: ${failedCount} email(s) failed delivery.`);
+            finalMessage += " Warning: Failed to send " + failedCount + " email(s) to team members. DB record saved.";
+            console.error("Warning: " + failedCount + " email(s) failed delivery.");
         }
     }
     
@@ -527,16 +523,7 @@ export const getJudgeAssignments = async (hackathonId?: string): Promise<any> =>
     if (hackathonId) {
         const { data: judges, error } = await supabase
             .from('Users')
-            .select(`
-                id, email, is_active,
-                profile:Profiles!inner(first_name, last_name),
-                assignments:JudgeAssignments!inner(
-                    id, 
-                    team:Teams!inner(id, name, verification_status), 
-                    team_id, 
-                    hackathon_id
-                )
-            `)
+            .select('id, email, is_active, profile:Profiles!inner(first_name, last_name), assignments:JudgeAssignments!inner(id, team:Teams!inner(id, name, verification_status), team_id, hackathon_id)')
             .eq('role', 'judge')
             .eq('assignments.hackathon_id', hackathonId); // This filters the JOIN results
 
@@ -564,7 +551,7 @@ export const getJudgeAssignments = async (hackathonId?: string): Promise<any> =>
             return {
                 judgeId: judge.id,
                 judgeEmail: judge.email,
-                judgeName: profile ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim() : null,
+                judgeName: profile ? ((profile.first_name || '') + ' ' + (profile.last_name || '')).trim() : null,
                 isActive: judge.is_active,
                 teamsAssigned,
                 totalLoad: teamsAssigned.length
@@ -578,13 +565,7 @@ export const getJudgeAssignments = async (hackathonId?: string): Promise<any> =>
     // No hackathonId: return all judges and their assignments (existing behavior)
     let query: any = supabase
         .from('Users')
-        .select(`
-            id, email, is_active,
-            profile:Profiles!inner(first_name, last_name),
-            assignments:JudgeAssignments!judge_id(
-                id, team:Teams!inner(id, name, verification_status), team_id, hackathon_id
-            )
-        `)
+        .select('id, email, is_active, profile:Profiles!inner(first_name, last_name), assignments:JudgeAssignments!judge_id(id, team:Teams!inner(id, name, verification_status), team_id, hackathon_id)')
         .eq('role', 'judge')
         .eq('is_active', true);
 
@@ -611,7 +592,7 @@ export const getJudgeAssignments = async (hackathonId?: string): Promise<any> =>
         return {
             judgeId: judge.id,
             judgeEmail: judge.email,
-            judgeName: profile ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim() : null,
+            judgeName: profile ? ((profile.first_name || '') + ' ' + (profile.last_name || '')).trim() : null,
             isActive: judge.is_active,
             teamsAssigned,
             totalLoad: teamsAssigned.length
@@ -663,7 +644,7 @@ export const reassignTeam = async (teamId: string, oldJudgeId: string, newJudgeI
     }
 
     if (currentAssignmentCount === 0) {
-        throw new Error(`Team ${teamId} is not currently assigned to Judge ${oldJudgeId}.`);
+        throw new Error("Team " + teamId + " is not currently assigned to Judge " + oldJudgeId + ".");
     }
 
     // 2. Perform DELETE (Remove old assignment)
@@ -795,11 +776,7 @@ export const getSubmissionsPanel = async (page: number, limit: number, filters: 
 
     let query = supabase
         .from("Submissions")
-        .select(`
-            id, status, submitted_at, repo_url,
-            team:Teams!inner(id, name, verification_status),
-            _evaluations:Evaluations(count)
-        `, { count: 'exact' });
+        .select('id, status, submitted_at, repo_url, team:Teams!inner(id, name, verification_status), _evaluations:Evaluations(count)', { count: 'exact' });
 
     // 1. Apply Filters
     
@@ -811,13 +788,13 @@ export const getSubmissionsPanel = async (page: number, limit: number, filters: 
     // --- Team Name Filter (Partial/Case-Insensitive) ---
     if (filters.team) {
         // Filter the joined table 'team' (which points to the Teams table)
-        query = query.ilike("team.name", `%${filters.team}%`);
+        query = query.ilike("team.name", "%" + filters.team + "%");
     }
 
     // --- City Filter (Partial/Case-Insensitive) ---
     if (filters.city) {
         // Filter the joined table 'team' by the 'city' column
-        query = query.ilike("team.city", `%${filters.city}%`);
+        query = query.ilike("team.city", "%" + filters.city + "%");
     }
 
     // --- Judge Filter (Complex Join) ---
@@ -885,14 +862,7 @@ export const getSubmissionDetailAdmin = async (submissionId: string, hackathonId
     // 1. Fetch main submission data (expect single result)
     const { data: submission, error } = await supabase
         .from("Submissions")
-        .select(`
-            id, status, submitted_at, repo_url, description, zip_storage_path,
-            team:Teams!inner(id, name, verification_status, project_category, hackathon_id),
-            reviews:Evaluations(
-                id, status, comments, score_innovation, score_feasibility, score_execution, score_presentation,
-                judge:Users!judge_id(profile:Profiles(first_name, last_name))
-            )
-        `)
+        .select('id, status, submitted_at, repo_url, description, zip_storage_path, team:Teams!inner(id, name, verification_status, project_category, hackathon_id), reviews:Evaluations(id, status, comments, score_innovation, score_feasibility, score_execution, score_presentation, judge:Users!judge_id(profile:Profiles(first_name, last_name)))')
         .eq("id", submissionId)
         .maybeSingle();
 
@@ -918,7 +888,7 @@ export const getSubmissionDetailAdmin = async (submissionId: string, hackathonId
 
         return {
             ...review,
-            judgeName: `${judgeProfile?.first_name ?? ''} ${judgeProfile?.last_name ?? ''}`.trim(),
+            judgeName: ((judgeProfile?.first_name ?? '') + ' ' + (judgeProfile?.last_name ?? '')).trim(),
             // Remove nested judge object for cleaner structure
             judge: undefined
         } as any;
@@ -946,7 +916,7 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
     
     const allowedStatuses = ['under-review', 'accepted', 'rejected'];
     if (!allowedStatuses.includes(newStatus)) {
-        throw new Error(`Invalid status provided. Must be one of: ${allowedStatuses.join(', ')}`);
+        throw new Error("Invalid status provided. Must be one of: " + allowedStatuses.join(', '));
     }
     
     // If hackathonId is provided, ensure the submission belongs to that hackathon
@@ -958,6 +928,7 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
     }
 
     // 1. Execute Update (Assuming 'admin_status_note' column was added)
+    console.debug('[changeSubmissionStatus] update request:', { submissionId, newStatus, adminNote, hackathonId });
     const { data: updatedSubmission, error: updateError } = await supabase
         .from("Submissions")
         .update({
@@ -965,14 +936,11 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
             admin_status_note: adminNote
         })
         .eq("id", submissionId)
-        .select(`
-            id, status, title,
-            team:Teams!inner(
-                id, leader_id, name,
-                members:TeamMembers(user_id)
-            )
-        `)
+        .select('id, status, title, team:Teams!inner(id, leader_id, name, members:TeamMembers(user_id))')
         .maybeSingle();
+
+    console.debug('[changeSubmissionStatus] supabase update result error:', updateError ? updateError.message : null);
+    console.debug('[changeSubmissionStatus] supabase updatedSubmission:', updatedSubmission);
 
     if (updateError) {
         console.error("Service Error [changeSubmissionStatus]:", updateError.message);
@@ -991,10 +959,10 @@ export const changeSubmissionStatus = async (submissionId: string, newStatus: st
     // We confirm the required data flow:
     const teamObj = Array.isArray(updatedSubmission.team) ? updatedSubmission.team[0] : updatedSubmission.team;
     const teamLeaderId = teamObj ? teamObj.leader_id : null;
-    const teamMessage = `Your submission status has been updated to: ${newStatus}.`;
+    const teamMessage = 'Your submission status has been updated to: ' + newStatus + '.';
     const teamName = teamObj.name;
-    const subject = `Submission Status Update: ${teamName} is ${newStatus.toUpperCase()}`;
-    const notificationMessage = `Your submission, "${updatedSubmission.title}", has been updated to: ${newStatus.toUpperCase()}. ${adminNote ? `Note: ${adminNote}` : ''}`;
+    const subject = 'Submission Status Update: ' + teamName + ' is ' + newStatus.toUpperCase();
+    const notificationMessage = 'Your submission, "' + updatedSubmission.title + '", has been updated to: ' + newStatus.toUpperCase() + '.' + (adminNote ? ' Note: ' + adminNote : '');
     
     // --- 2. [PRODUCTION FIX] Trigger Multi-Channel Notifications ---
     // Placeholder implementation: enqueue/send a notification to the team leader
@@ -1016,7 +984,7 @@ export const generateSubmissionDownloadUrl = async (submissionId: string, hackat
     // 1. Fetch the storage path from the submission record and validate hackathon if provided
     const { data: submission, error: fetchError } = await supabase
         .from("Submissions")
-        .select(`zip_storage_path, team:Teams!inner(hackathon_id)`)
+        .select('zip_storage_path, team:Teams!inner(hackathon_id)')
         .eq("id", submissionId)
         .single();
         
@@ -1054,7 +1022,7 @@ export const generateSubmissionDownloadUrl = async (submissionId: string, hackat
     
     // --- TEMPORARY STAND-IN (if the full SDK setup is complex) ---
     // If we cannot fully configure the SDK now, we use a clear marker:
-    const signedUrl = `SECURE_SIGNED_URL_PLACEHOLDER_FOR_PATH:${filePath}`;
+    const signedUrl = "SECURE_SIGNED_URL_PLACEHOLDER_FOR_PATH:" + filePath;
 
     return signedUrl;
 };
@@ -1071,10 +1039,7 @@ export const aggregateJudgeScores = async (hackathonId?: string): Promise<any> =
     // 1. Fetch all submitted evaluations and group by team
     let evaluationsQuery = supabase
         .from("Evaluations")
-        .select(`
-            team_id, 
-            score_innovation, score_feasibility, score_execution, score_presentation
-        `)
+        .select("team_id, \n            score_innovation, score_feasibility, score_execution, score_presentation")
         .eq("status", "submitted"); // Only use final submitted scores
 
     // If a hackathonId is provided, limit evaluations to teams in that hackathon
@@ -1150,15 +1115,7 @@ export const computeFinalLeaderboard = async (hackathonId?: string): Promise<any
     // NOTE: This assumes an 'AggregatedScores' table exists.
     let query = supabase
         .from("AggregatedScores")
-        .select(`
-            team_id, average_score, 
-            team:Teams!inner(
-            name, 
-            verification_status,
-            submission:Submissions(submitted_at),
-            hackathon_id
-        )
-        `)
+        .select('team_id, average_score, team:Teams!inner(name, verification_status, submission:Submissions(submitted_at), hackathon_id)')
         .eq("team.verification_status", "verified") // Only rank verified teams
         .order("average_score", { ascending: false }) 
         .order("submitted_at", { foreignTable: "team.submission", ascending: true });
@@ -1248,12 +1205,7 @@ export const getInternalLeaderboard = async (
         
         let query = supabase
         .from("Leaderboard")
-        .select(`
-            rank, final_score, is_published, computed_at,
-            team:Teams!inner(
-                id, name, project_category
-            )
-        `, { count: 'exact' }) // Ensure we count the total rows
+        .select('rank, final_score, is_published, computed_at, team:Teams!inner(id, name, project_category)', { count: 'exact' }) // Ensure we count the total rows
         // Always order by rank
         .order("rank", { ascending: true });
 
@@ -1266,7 +1218,7 @@ export const getInternalLeaderboard = async (
     
     if (filters.teamName) {
         // Filter the joined Teams table by name (case-insensitive search)
-        query = query.ilike("team.name", `%${filters.teamName}%`);
+        query = query.ilike("team.name", "%" + filters.teamName + "%");
     }
     
     if (filters.category) {
@@ -1323,7 +1275,7 @@ export const publishLeaderboardToggle = async (shouldPublish: boolean, adminId?:
         query = query.eq('hackathon_id', hackathonId);
     }
 
-    const { data, error } = await query.select(`team_id, rank, is_published`);
+    const { data, error } = await query.select('team_id, rank, is_published');
 
     if (error) {
         console.error("Service Error [publishLeaderboardToggle]:", error.message);
@@ -1331,18 +1283,18 @@ export const publishLeaderboardToggle = async (shouldPublish: boolean, adminId?:
     }
 
     // 2. Trigger Notification (Simulated/Internal Logging)
-    console.log(`[INTEGRATION SUCCESS] Leaderboard publishing status changed to: ${shouldPublish}`);
+    console.log("[INTEGRATION SUCCESS] Leaderboard publishing status changed to: " + shouldPublish);
 
     // 2. [IMPROVEMENT] Cache Invalidation (Performance)
     // NOTE: This must be implemented to clear cache (e.g., Redis, Varnish, CDN)
     const action = shouldPublish ? 'PUBLISHED' : 'UNPUBLISHED';
-    console.log(`[CACHE INVALIDATION SUCCESS] Cleared cache key for Leaderboard. Status: ${action}`);
+    console.log("[CACHE INVALIDATION SUCCESS] Cleared cache key for Leaderboard. Status: " + action);
 
     // 3. [IMPROVEMENT] Admin Audit Trail (Auditability)
     // NOTE: This assumes an AdminAuditLog table exists for high-level events.
-    const auditMessage = `Admin ${adminId ?? 'unknown'} toggled global leaderboard status to ${action}.`;
+    const auditMessage = "Admin " + (adminId ?? 'unknown') + " toggled global leaderboard status to " + action + ".";
     // await logAdminAudit(adminId, 'LEADERBOARD_PUBLISH_TOGGLE', auditMessage);
-    console.log(`[AUDIT LOG SUCCESS] ${auditMessage}`);
+    console.log("[AUDIT LOG SUCCESS] " + auditMessage);
 
     return {
         isPublished: shouldPublish,
@@ -1952,11 +1904,7 @@ export const getAnalyticsOverview = async (hackathonId?: string): Promise<any> =
 export const getAnalyticsDetail = async (filters: { city?: string, college?: string, dateRange?: { start: string, end: string }, hackathonId?: string }): Promise<any> => {
     let query = supabase
         .from("Teams")
-        .select(`
-            id, name, verification_status, city, college, 
-            submission:Submissions!inner(submitted_at),
-            evaluations:Evaluations(id) 
-        `); // Removed !team_id alias constraint for cleaner join
+        .select("id, name, verification_status, city, college, \n            submission:Submissions!inner(submitted_at),\n            evaluations:Evaluations(id) "); // Removed !team_id alias constraint for cleaner join
 
     // Apply Filters
     if (filters.hackathonId) {
@@ -2079,28 +2027,29 @@ export const getAuditLogs = async (page: number = 1, limit: number = 20, hackath
 
     let query: any = supabase
         .from("AuditLogs")
-        .select(`
-            id, action, details, created_at,
-            admin:Users!admin_id(email) 
-        `, { count: 'exact' })
+        .select("id, action, details, created_at,\n            admin:Users!admin_id(email)", { count: 'exact' })
         .order('created_at', { ascending: false });
 
-    if (hackathonId) query = query.eq('hackathon_id', hackathonId);
+    // If hackathonId is provided, filter by the dedicated column.
+    try {
+        if (hackathonId) query = query.eq('hackathon_id', hackathonId);
 
-    const { data: logs, error, count } = await query
-        .range(offset, offset + limit - 1);
+        const { data: logs, error, count } = await query.range(offset, offset + limit - 1);
+        if (error) {
+            console.error("Service Error [getAuditLogs]:", error.message);
+            throw new Error("Failed to retrieve audit logs.");
+        }
 
-    if (error) {
-        console.error("Service Error [getAuditLogs]:", error.message);
+        return {
+            logs,
+            totalCount: count,
+            page,
+            limit
+        };
+    } catch (err: any) {
+        console.error("Service Error [getAuditLogs]:", err.message || err);
         throw new Error("Failed to retrieve audit logs.");
     }
-
-    return {
-        logs,
-        totalCount: count,
-        page,
-        limit
-    };
 
 };
 
@@ -2112,18 +2061,7 @@ export const exportTeamsData = async (filters: any): Promise<any[]> => {
     // We fetch nested data: Team details + ALL associated member details.
     let query = supabase
     .from("Teams")
-    .select(`
-        id, name, verification_status, project_category,
-        city, college, created_at,
-        members:TeamMembers(
-            user:Users!inner(
-                email, role, is_active,
-                profile:Profiles(
-                    first_name, last_name, phone
-                )
-            )
-        )
-    `);
+    .select("id, name, verification_status, project_category,\n        city, college, created_at,\n        members:TeamMembers(\n            user:Users!inner(\n                email, role, is_active,\n                profile:Profiles(\n                    first_name, last_name, phone\n                )\n            )\n        )");
 
     // --- Apply Filters (Based on criteria from query params) ---
     if (filters.status) {
@@ -2224,4 +2162,29 @@ export const deleteJudgeAccount = async (judgeId: string, type: 'soft' | 'hard' 
     }
 
     return { message: 'Judge account permanently deleted.' };
+};
+
+/**
+ * Create a simple audit log entry. `details` may be an object and will be
+ * stored as JSON in the `details` column.
+ */
+export const logAdminAudit = async (adminId: string | null, action: string, details: any, hackathonId?: string | null): Promise<any> => {
+    try {
+        const payload: any = {
+            admin_id: adminId || null,
+            action,
+            details: typeof details === 'string' ? details : JSON.stringify(details),
+            hackathon_id: hackathonId || null
+        };
+
+        const { data, error } = await supabase.from('AuditLogs').insert(payload).select();
+        if (error) {
+            console.warn('[logAdminAudit] failed to insert audit log:', error.message);
+            return null;
+        }
+        return data?.[0] || null;
+    } catch (e: any) {
+        console.warn('[logAdminAudit] unexpected error:', e.message || e);
+        return null;
+    }
 };

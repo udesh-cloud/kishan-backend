@@ -33,8 +33,23 @@ export class FileService {
             });
         
         if (error) {
-            logger.error("[directUpload] upload error=", error);
-            throw new Error(`Upload failed: ${error.message}`);
+            // Log full error object for diagnosis (status, statusCode, message, details)
+            logger.error("[directUpload] upload error=", {
+                message: error.message,
+                status: (error as any).status,
+                statusCode: (error as any).statusCode || (error as any).code || null,
+                details: (error as any).details || null,
+                hint: (error as any).hint || null,
+                // include raw error object in debug builds only
+                raw: process.env.NODE_ENV === 'development' ? error : undefined,
+            });
+
+            // Provide a richer error for callers to inspect
+            const errMsg = error.message || 'Unknown storage upload error';
+            const err = new Error(`Upload failed: ${errMsg}`);
+            // attach original error for further handling
+            (err as any).storageError = error;
+            throw err;
         }
 
         // 3) get public URL

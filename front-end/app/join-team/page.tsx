@@ -25,6 +25,14 @@ export default function JoinTeamPage() {
       try {
         // First, check invite status and if user exists
         const inviteStatus = await checkInviteStatus(token);
+        // If the invite includes a hackathon, set it in localStorage so subsequent auth calls include it
+        if (inviteStatus && inviteStatus.hackathonId) {
+          try {
+            localStorage.setItem('nextor_active_hackathon_id', inviteStatus.hackathonId);
+          } catch (e) {
+            // ignore storage errors
+          }
+        }
         
         if (inviteStatus.error || !inviteStatus.valid) {
           setStatus('error');

@@ -38,6 +38,28 @@ export default function AdminSubmissionDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submissionId]);
 
+  // Fetch the signed download URL in background so the UI can immediately
+  // show a single "Open File" button. Errors are logged to `setError`.
+  useEffect(() => {
+    let mounted = true;
+    const fetchUrl = async () => {
+      try {
+        const res = await adminGetSubmissionDownloadUrl(submissionId);
+        if (!mounted) return;
+        setDownloadUrl(res.signedUrl || res.url || null);
+      } catch (e: any) {
+        // Keep silent in UI; surface only if user interacts
+        console.debug('Background download URL fetch failed:', e?.message || e);
+      }
+    };
+
+    if (submissionId) fetchUrl();
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submissionId]);
+
   const changeStatus = async () => {
     setError(null);
     setMessage(null);
@@ -47,8 +69,13 @@ export default function AdminSubmissionDetailPage() {
         newStatus: statusForm.newStatus,
         adminNote: statusForm.adminNote || undefined,
       });
+      // API returns { message, submission }
       setMessage('Status updated');
-      setSubmission((prev: any) => ({ ...prev, status: res.status || statusForm.newStatus, admin_status_note: res.admin_status_note }));
+      if (res.submission) {
+        setSubmission(res.submission);
+      } else {
+        setSubmission((prev: any) => ({ ...prev, status: statusForm.newStatus, admin_status_note: statusForm.adminNote }));
+      }
       setStatusForm((p) => ({ ...p, adminNote: '' }));
     } catch (e: any) {
       setError(e.message || 'Failed to update status');
@@ -101,7 +128,13 @@ export default function AdminSubmissionDetailPage() {
         </h2>
         <div className="space-y-2 text-sm font-figtree text-[#334155]">
           <p>
-            <span className="text-[#64748b]">Team:</span> {submission?.teamName || '—'}
+            <span className="text-[#64748b]">Team:</span>{' '}
+            {(() => {
+              const t = submission?.team;
+              if (!t) return '—';
+              const obj = Array.isArray(t) ? t[0] : t;
+              return obj?.name || '—';
+            })()}
           </p>
           <p>
             <span className="text-[#64748b]">Status:</span> {submission?.status || '—'}
@@ -117,21 +150,29 @@ export default function AdminSubmissionDetailPage() {
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <button
-            onClick={getDownload}
+            onClick={async () => {
+              // If we already have the URL, open it. Otherwise fetch then open.
+              try {
+                if (!downloadUrl) {
+                  // show transient UI state
+                  setMessage('Preparing download...');
+                  const res = await adminGetSubmissionDownloadUrl(submissionId);
+                  const url = res.signedUrl || res.url || null;
+                  setDownloadUrl(url);
+                  setMessage(null);
+                  if (url) window.open(url, '_blank');
+                } else {
+                  window.open(downloadUrl, '_blank');
+                }
+              } catch (e: any) {
+                setError(e.message || 'Failed to open file');
+                setMessage(null);
+              }
+            }}
             className="px-4 py-2 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC]"
           >
-            Get Download Link
+            Open File
           </button>
-          {downloadUrl && (
-            <a
-              href={downloadUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="px-4 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
-            >
-              Open Signed URL
-            </a>
-          )}
         </div>
       </div>
 

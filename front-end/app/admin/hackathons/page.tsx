@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getCurrentUser, getMyHackathons, createHackathon } from '@/lib/api';
+import { getCurrentUser, getMyHackathons, createHackathon, updateHackathon } from '@/lib/api';
 import { useHackathon } from '@/lib/HackathonContext';
 
 interface Hackathon {
@@ -92,6 +92,23 @@ export default function AdminHackathonsPage() {
       setFormError(err.message || 'Failed to create hackathon');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleActivateHackathon = async (hackathonId: string) => {
+    try {
+      setLoading(true);
+      const resp = await updateHackathon(hackathonId, { status: 'active' });
+      if (resp.error) {
+        setError(resp.error);
+      } else {
+        const updated = await getMyHackathons();
+        setHackathons(updated.hackathons || []);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to activate hackathon');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -186,15 +203,34 @@ export default function AdminHackathonsPage() {
                         <h2 className="text-lg font-figtree font-semibold text-[#0f172a] group-hover:text-[#5425FF]">
                           {hackathon.name}
                         </h2>
-                        <span
+                        {/* Status toggle: stops card click and toggles active/pending */}
+                        <button
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const current = hackathon.status || (isActive ? 'active' : 'pending');
+                            const nextStatus = current === 'active' ? 'pending' : 'active';
+                            setLoading(true);
+                            try {
+                              const resp = await updateHackathon(hackathon.id, { status: nextStatus });
+                              if (resp.error) setError(resp.error);
+                              else {
+                                const updated = await getMyHackathons();
+                                setHackathons(updated.hackathons || []);
+                              }
+                            } catch (err: any) {
+                              setError(err.message || 'Failed to update status');
+                            } finally {
+                              setLoading(false);
+                            }
+                          }}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-figtree font-semibold ${
-                            isActive
+                            (hackathon.status || (isActive ? 'active' : 'pending')) === 'active'
                               ? 'bg-green-100 text-green-700'
                               : 'bg-gray-100 text-gray-700'
                           }`}
                         >
-                          {isActive ? 'Active' : 'Ended'}
-                        </span>
+                          {(hackathon.status || (isActive ? 'active' : 'pending')) === 'active' ? 'Active' : 'Pending'}
+                        </button>
                       </div>
                     </div>
                     <span className="material-symbols-rounded text-[#5425FF] group-hover:translate-x-1 transition-transform">
@@ -243,11 +279,20 @@ export default function AdminHackathonsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-gray-100">
-                    <button className="w-full py-2 px-4 bg-[#5425FF] text-white rounded-xl font-figtree font-semibold hover:bg-[#4319CC] transition-colors flex items-center justify-center gap-2">
+                  <div className="mt-6 pt-4 border-t border-gray-100 flex gap-3">
+                    <button className="flex-1 py-2 px-4 bg-[#5425FF] text-white rounded-xl font-figtree font-semibold hover:bg-[#4319CC] transition-colors flex items-center justify-center gap-2"
+                      onClick={() => handleSelectHackathon(hackathon.id)}>
                       <span>Enter Manager Mode</span>
                       <span className="material-symbols-rounded text-lg">arrow_forward</span>
                     </button>
+                    {hackathon.status !== 'active' && (
+                      <button
+                        onClick={() => handleActivateHackathon(hackathon.id)}
+                        className="px-4 py-2 rounded-xl border border-green-500 text-green-700 font-figtree font-semibold hover:bg-green-50"
+                      >
+                        Activate
+                      </button>
+                    )}
                   </div>
                 </div>
               );

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTeam, joinTeam, getMyTeam, acceptInvite, getAllTeamMembers, getMyTeamMembers, removeMember, sendNewInvite, updateTeamDetailsController, getTeamDetailsController } from "../../controllers/participant/team.controller";
+import { createTeam, joinTeam, getMyTeam, acceptInvite, getAllTeamMembers, getMyTeamMembers, removeMember, sendNewInvite, updateTeamDetailsController, getTeamDetailsController, checkInviteStatus } from "../../controllers/participant/team.controller";
 import { verifyAuthToken } from "../../middlewares/authMiddleware";
 import { requireRole } from "../../middlewares/roleMiddleware";
 import { requireHackathonId } from "../../middlewares/requireHackathon.middleware";
@@ -7,7 +7,10 @@ import { requireParticipantScope } from "../../middlewares/requireParticipantSco
 
 const router = Router();
 
-// Apply authentication to all team routes
+// Public invite-check route (no auth required) - placed before auth middleware
+router.get('/invite/check/:token', checkInviteStatus);
+
+// Apply authentication to all other team routes
 router.use(verifyAuthToken);
 router.use(requireHackathonId);
 

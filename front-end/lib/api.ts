@@ -68,9 +68,7 @@ export async function signup(data: SignupData): Promise<AuthResponse> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include', // Important for cookies
       body: JSON.stringify(data),
     });
@@ -101,9 +99,7 @@ export async function login(data: LoginData): Promise<AuthResponse> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include', // Important for cookies
       body: JSON.stringify(data),
     });
@@ -413,6 +409,26 @@ export async function getMyReviews(): Promise<{ message: string; reviews?: any[]
   }
 }
 
+// ---------- Admin Audit Logs ----------
+
+export async function adminGetAuditLogs(page: number = 1, limit: number = 20): Promise<{ logs?: any[]; totalCount?: number; page?: number; limit?: number; message?: string; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/admin/settings/audit-logs?page=${page}&limit=${limit}`, {
+      method: 'GET',
+      headers: getHeaders(),
+      credentials: 'include',
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to load audit logs', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
 // Evaluation API Functions
 export async function getEvaluationDraft(teamId: string): Promise<{ message: string; evaluation?: any; error?: string }> {
   try {
@@ -560,6 +576,27 @@ export async function createHackathon(data: {
     const result = await response.json();
     if (!response.ok) {
       return { message: result.message || 'Failed to create hackathon', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
+/**
+ * Update an existing hackathon (Admin only)
+ */
+export async function updateHackathon(hackathonId: string, data: any): Promise<{ message: string; hackathon?: any; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/admin/hackathons/${hackathonId}`, {
+      method: 'PATCH',
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to update hackathon', error: result.message };
     }
     return result;
   } catch (error: any) {
@@ -717,7 +754,8 @@ export async function adminChangeSubmissionStatus(submissionId: string, data: { 
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
-    body: JSON.stringify(data),
+    // Backend expects `status` field (not `newStatus`)
+    body: JSON.stringify({ status: data.newStatus, adminNote: data.adminNote }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to change submission status');
@@ -728,7 +766,24 @@ export async function adminGetSubmissionDownloadUrl(submissionId: string) {
   const response = await fetch(`${API_BASE_URL}/api/admin/submission/${submissionId}/download`, { method: 'GET', headers: getHeaders(), credentials: 'include' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to get download URL');
-  return result;
+  // Normalize possible different response fields from the backend
+  // backend may return { downloadUrl } or { signedUrl } or { url }
+  const normalized = {
+    ...result,
+    signedUrl: (result as any).signedUrl || (result as any).url || (result as any).downloadUrl || null,
+    url: (result as any).url || (result as any).signedUrl || (result as any).downloadUrl || null,
+  };
+  // Ensure signedUrl is an absolute URL. Some backends may prefix the URL
+  // with text like `SECURE_SIGNED_URL_PLACEHOLDER_FOR_PATH:` — extract the
+  // first https?://... substring if present.
+  const raw = (normalized as any).signedUrl;
+  if (typeof raw === 'string') {
+    const m = raw.match(/https?:\/\/.+/i);
+    (normalized as any).signedUrl = m ? m[0] : raw;
+    (normalized as any).url = (normalized as any).signedUrl;
+  }
+
+  return normalized;
 }
 
 export async function adminAggregateScores() {
@@ -862,9 +917,7 @@ export async function joinTeam(joinCode: string): Promise<{ message: string; err
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/join`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ joinCode }),
     });
@@ -906,9 +959,7 @@ export async function addTeamMember(email: string): Promise<{ message: string; e
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/member/add`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ email }),
     });
@@ -997,11 +1048,9 @@ export async function removeMemberById(memberId: string): Promise<{ message: str
 // Send team invite (POST /api/teams/invite)
 export async function sendTeamInvite(email: string): Promise<{ message: string; error?: string }> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/teams/invite`, {
+    const response = await fetch(`${API_BASE_URL}/api/teams/member/add`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ email }),
     });
@@ -1055,9 +1104,7 @@ export async function acceptInvite(token: string): Promise<{ message: string; er
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/accept-invite`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ token }),
     });

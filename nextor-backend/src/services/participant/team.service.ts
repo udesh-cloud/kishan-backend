@@ -7,6 +7,7 @@ interface TeamMemberProfile {
     id: string;
     email: string;
     role: Role;
+    is_verified?: boolean;
     Profiles: {
         first_name: string;
         last_name: string;
@@ -20,12 +21,9 @@ export const getTeamMembers = async (teamId: string): Promise<TeamMemberProfile[
     // Perform a complex JOIN query: TeamMembers -> Users -> Profiles
     const { data: teamMembersData, error } = await supabase
         .from("TeamMembers")
-        .select(`
-            user:Users (
-                id, email, role,
-                Profiles (first_name, last_name, avatar_url)
-            )
-        `)
+        .select(
+            `user:Users (id, email, role, is_verified, Profiles (first_name, last_name, avatar_url))`
+        )
         .eq("team_id", teamId);
 
     if (error) {

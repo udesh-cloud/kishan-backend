@@ -140,7 +140,11 @@ export default function AdminTeamDetailPage() {
               {(team?.members || []).map((m: any, idx: number) => (
                 <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
                   <div className="min-w-0">
-                    <p className="font-figtree font-semibold text-[#0f172a] truncate">{m?.name || 'Member'}</p>
+                    <p className="font-figtree font-semibold text-[#0f172a] truncate">
+                      {(m?.firstName || m?.lastName)
+                        ? ((m?.firstName || '') + (m?.lastName ? ' ' + m.lastName : '')).trim()
+                        : (m?.name || m?.email || 'Member')}
+                    </p>
                     <p className="text-xs text-[#64748b] font-figtree capitalize">{m?.role || 'member'}</p>
                   </div>
                 </div>

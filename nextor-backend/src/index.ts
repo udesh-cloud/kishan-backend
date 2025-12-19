@@ -13,7 +13,7 @@ import dashboardRoutes from './routes/participant/dashboard.routes';
 import judgeRoutes from './routes/judge/judge.routes';
 import adminRoutes from './routes/admin/admin.routes';
 import publicRoutes from './routes/public.routes';
-import { startAnnouncementScheduler } from './services/admin/admin.service';
+// Scheduler will be loaded dynamically at runtime to avoid static import/type issues
 import hackathonRoutes from './routes/admin/hackathon.routes';
 
 
@@ -66,5 +66,14 @@ app.use('/api/admin/hackathons', hackathonRoutes);
 app.listen(PORT, () => {
     console.log(`⚡️ [server]: Server is running at http://localhost:${PORT}`);
     console.log(`Frontend URL for CORS: ${process.env.FRONTEND_URL}`);
-    startAnnouncementScheduler();
+    (async () => {
+        try {
+            const mod: any = await import('./services/admin/admin.service');
+            if (mod && typeof mod.startAnnouncementScheduler === 'function') {
+                await mod.startAnnouncementScheduler();
+            }
+        } catch (e: any) {
+            console.error('Failed to start announcement scheduler:', e?.message ?? String(e));
+        }
+    })();
 });

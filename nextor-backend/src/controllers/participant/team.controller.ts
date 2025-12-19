@@ -5,6 +5,7 @@ import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 import { MAX_TEAM_SIZE } from "../../constants";
 import { sendEmail } from "../../utils/email";
 import { getTeamMembers, removeTeamMember, inviteTeamMember, updateTeamDetails } from "../../services/participant/team.service";
+import { Request } from "express";
 
 // 1. CREATE TEAM (POST /api/teams)
 export const createTeam = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
@@ -489,5 +490,44 @@ export const getTeamDetailsController = async (req: AuthenticatedRequest, res: R
     } catch (error: any) {
         console.error("GET Team Details Error:", error.message);
         return res.status(500).json({ message: "Server Error" });
+    }
+};
+
+// Public: Check invite status by token (used from email link)
+export const checkInviteStatus = async (req: Request, res: Response): Promise<any> => {
+    try {
+        const { token } = req.params;
+        if (!token) return res.status(400).json({ message: "Invitation token is required" });
+
+        const { data: invite, error: inviteError } = await supabase
+            .from("TeamInvitations")
+            .select("*, team:Teams(id, name, hackathon_id)")
+            .eq("token", token)
+            .single();
+
+        if (inviteError || !invite) return res.status(404).json({ message: "Invalid invitation." });
+        if (invite.status !== 'pending') return res.status(409).json({ message: "Invite already accepted or used." });
+        if (new Date(invite.expires_at) < new Date()) return res.status(410).json({ message: "Invitation expired." });
+
+        // Check if a user exists with this invite email
+        const { data: existingUser } = await supabase.from('Users').select('id').eq('email', invite.email).maybeSingle();
+
+        // Return invite + team + hackathon context so frontend can set x-hackathon-id and route user appropriately
+        return res.status(200).json({
+            valid: true,
+            token: invite.token,
+            email: invite.email,
+            userExists: !!existingUser,
+            userId: existingUser?.id || null,
+            team: {
+                id: invite.team_id,
+                name: invite.team?.name || null,
+            },
+            hackathonId: invite.team?.hackathon_id || null,
+            expiresAt: invite.expires_at,
+        });
+    } catch (error: any) {
+        console.error("Check Invite Error:", error.message);
+        return res.status(500).json({ message: "Server Error", error: error.message });
     }
 };

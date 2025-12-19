@@ -88,6 +88,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { href: '/admin/submissions', label: 'Submissions', icon: 'inventory_2' },
     { href: '/admin/leaderboard', label: 'Leaderboard', icon: 'leaderboard' },
     { href: '/admin/announcements', label: 'Announcements', icon: 'campaign' },
+    { href: '/admin/system-logs', label: 'System Logs', icon: 'article' },
   ];
 
   return (

@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { supabase } from "../../lib/supabaseClient";
 import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 import { 
     createJudgeAccount, 
@@ -31,6 +32,7 @@ import {
     getAuditLogs,
     getPlatformSettings,
     updatePlatformSettings,
+    logAdminAudit,
     exportTeamsData
 
 } from "../../services/admin/admin.service";
@@ -46,7 +48,16 @@ export const createJudgeController = async (req: AuthenticatedRequest, res: Resp
             return res.status(400).json({ message: "Email, first name, and last name are required." });
         }
 
-        const newJudge = await createJudgeAccount(email, firstName, lastName); // [cite: 46]
+        // Pass active hackathon (if any) so the created judge is auto-assigned
+        const hackathonId = (req as any).hackathonId || null;
+        const newJudge = await createJudgeAccount(email, firstName, lastName, hackathonId); // [cite: 46]
+
+        // Best-effort audit log for judge creation
+        try {
+            await logAdminAudit(req.user?.id || null, 'CREATE_JUDGE', { judgeId: newJudge?.id || null, email }, hackathonId);
+        } catch (e) {
+            console.warn('[createJudgeController] audit log failed:', (e as any)?.message || e);
+        }
 
         return res.status(201).json({
             message: "Judge account created successfully. Admin should follow up with a password reset link.",
@@ -105,6 +116,13 @@ export const updateJudgeController = async (req: AuthenticatedRequest, res: Resp
         
         const updatedJudge = await updateJudgeAccount(judgeId, payload); // [cite: 49]
 
+        // Best-effort audit log for judge update
+        try {
+            await logAdminAudit(req.user?.id || null, 'UPDATE_JUDGE', { judgeId, changes: payload }, (req as any).hackathonId || null);
+        } catch (e) {
+            console.warn('[updateJudgeController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json({
             message: "Judge account updated successfully.",
             judge: updatedJudge
@@ -130,6 +148,13 @@ export const deleteJudgeController = async (req: AuthenticatedRequest, res: Resp
         }
         
         const result = await deleteJudgeAccount(judgeId, type as 'soft' | 'hard'); // [cite: 54, 56]
+
+        // Best-effort audit log for judge deletion/deactivation
+        try {
+            await logAdminAudit(req.user?.id || null, 'DELETE_JUDGE', { judgeId, type }, (req as any).hackathonId || null);
+        } catch (e) {
+            console.warn('[deleteJudgeController] audit log failed:', (e as any)?.message || e);
+        }
 
         return res.status(200).json(result);
 
@@ -183,14 +208,56 @@ export const getTeamProfileAdminController = async (req: AuthenticatedRequest, r
         
         const hackathonId = (req as any).hackathonId;
         const teamProfile = await getTeamProfileAdmin(teamId, hackathonId); //
+        
+            // If scoped lookup failed (possibly because the selected hackathon id
+            // doesn't match the team's hackathon), attempt a fallback lookup
+            // without the hackathon filter so admins can still inspect the team.
+            let finalTeam = teamProfile;
+            if (!finalTeam && hackathonId) {
+                try {
+                    const fallback = await getTeamProfileAdmin(teamId, undefined);
+                    if (fallback) {
+                        console.warn(`Admin lookup: team ${teamId} not found for hackathon ${hackathonId}, returning unscoped team.`);
+                        finalTeam = fallback;
+                    }
+                } catch (err) {
+                    // ignore fallback errors; original behavior will return 404
+                }
+            }
 
-        if (!teamProfile) {
-            return res.status(404).json({ message: "Team not found." });
-        }
+            if (!finalTeam) {
+                // Debug: check whether a Teams row exists for this id and which hackathon_id it belongs to.
+                try {
+                    const { data: rows, error: lookupErr } = await supabase
+                        .from('Teams')
+                        .select('id, hackathon_id')
+                        .eq('id', teamId);
+
+                    if (lookupErr) {
+                        console.error('Debug Team Lookup Error:', lookupErr.message);
+                    }
+
+                    const exists = Array.isArray(rows) ? rows.length > 0 : !!rows;
+                    const teamRow = Array.isArray(rows) ? rows[0] : rows || null;
+
+                    return res.status(404).json({
+                        message: "Team not found.",
+                        debug: {
+                            requestedTeamId: teamId,
+                            scopedHackathonId: hackathonId || null,
+                            exists: exists,
+                            teamHackathonId: teamRow ? teamRow.hackathon_id : null,
+                        }
+                    });
+                } catch (lookupEx: any) {
+                    console.error('Debug Team Lookup Exception:', lookupEx.message || lookupEx);
+                    return res.status(404).json({ message: "Team not found." });
+                }
+            }
 
         return res.status(200).json({
             message: "Team profile retrieved successfully.",
-            team: teamProfile
+            team: finalTeam
         });
 
     } catch (error: any) {
@@ -213,6 +280,11 @@ export const updateTeamAdminController = async (req: AuthenticatedRequest, res: 
         
         const hackathonId = (req as any).hackathonId;
         const updatedTeam = await updateTeamAdmin(teamId, payload, hackathonId); 
+
+        // Log audit event (best-effort)
+        try {
+            await logAdminAudit(req.user?.id || null, 'UPDATE_TEAM', { teamId, changes: payload }, hackathonId || null);
+        } catch (e) {}
 
         return res.status(200).json({
             message: "Team details updated successfully by Admin.",
@@ -245,6 +317,11 @@ export const verifyTeamAdminController = async (req: AuthenticatedRequest, res: 
         const hackathonId = (req as any).hackathonId;
         const updatedTeam = await verifyTeamAdmin(teamId, action, adminId, hackathonId); 
 
+        // Log audit event (best-effort)
+        try {
+            await logAdminAudit(adminId || null, 'VERIFY_TEAM', { teamId, action }, hackathonId || null);
+        } catch (e) {}
+
         return res.status(200).json({
             message: `Team verification status successfully set to ${updatedTeam.verification_status}.`,
             team: updatedTeam
@@ -262,8 +339,9 @@ export const verifyTeamAdminController = async (req: AuthenticatedRequest, res: 
 export const getJudgeAssignmentsController = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         const hackathonId = (req as any).hackathonId;
-        const assignmentMatrix = await getJudgeAssignments(hackathonId);
+        const assignmentMatrix = await getJudgeAssignments(hackathonId); 
 
+        // Note: read-only fetch — no audit log created here.
         return res.status(200).json({
             message: "Judge assignment matrix retrieved successfully.",
             assignmentMatrix: assignmentMatrix,
@@ -296,6 +374,13 @@ export const assignTeamsToJudgesController = async (req: AuthenticatedRequest, r
         const hackathonId = (req as any).hackathonId;
         const newAssignments = await assignTeamsToJudges(assignments, hackathonId); 
 
+        // Audit log for assignments (best-effort)
+        try {
+            await logAdminAudit(req.user?.id || null, 'ASSIGN_TEAMS', { created: newAssignments }, hackathonId || null);
+        } catch (e) {
+            console.warn('[assignTeamsToJudgesController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json({
             message: `${newAssignments.length} new assignments created successfully.`,
             assignments: newAssignments
@@ -325,6 +410,13 @@ export const reassignTeamController = async (req: AuthenticatedRequest, res: Res
         const hackathonId = (req as any).hackathonId;
         const result = await reassignTeam(teamId, oldJudgeId, newJudgeId, hackathonId); 
 
+        // Audit log for reassign
+        try {
+            await logAdminAudit(req.user?.id || null, 'REASSIGN_TEAM', { teamId, from: oldJudgeId, to: newJudgeId, assignment: result.newAssignment }, hackathonId || null);
+        } catch (e) {
+            console.warn('[reassignTeamController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json({
             message: `Team ${teamId} successfully reassigned from Judge ${oldJudgeId} to Judge ${newJudgeId}.`,
             assignment: result.newAssignment
@@ -349,6 +441,13 @@ export const autoBalanceAssignmentsController = async (req: AuthenticatedRequest
         // NOTE: This operation is often guarded by a confirmation modal in the UI
         const hackathonId = (req as any).hackathonId;
         const result = await autoBalanceAssignments(hackathonId); 
+
+        // Audit log for auto-balance operation
+        try {
+            await logAdminAudit(req.user?.id || null, 'AUTO_BALANCE_ASSIGNMENTS', { result }, hackathonId || null);
+        } catch (e) {
+            console.warn('[autoBalanceAssignmentsController] audit log failed:', (e as any)?.message || e);
+        }
 
         return res.status(200).json(result);
 
@@ -423,6 +522,9 @@ export const changeSubmissionStatusController = async (req: AuthenticatedRequest
     try {
         const submissionId = req.params.submissionId;
         const { status: newStatus, adminNote } = req.body;
+
+        // Debug logging: show incoming payload for diagnosis
+        console.debug("Controller [changeSubmissionStatusController] received body:", req.body);
         
         if (!submissionId || !newStatus) {
              return res.status(400).json({ message: "Submission ID and new status are required." });
@@ -430,6 +532,20 @@ export const changeSubmissionStatusController = async (req: AuthenticatedRequest
         
         const hackathonId = (req as any).hackathonId;
         const updatedSubmission = await changeSubmissionStatus(submissionId, newStatus, adminNote, hackathonId); 
+
+        // Attempt to write an audit log (best-effort, do not block the response on failure)
+        try {
+            const teamObj = updatedSubmission && updatedSubmission.team ? (Array.isArray(updatedSubmission.team) ? updatedSubmission.team[0] : updatedSubmission.team) : null;
+            logAdminAudit(req.user?.id || null, 'CHANGE_SUBMISSION_STATUS', {
+                submissionId,
+                newStatus: updatedSubmission.status,
+                adminNote: adminNote || null,
+                teamId: teamObj ? teamObj.id : null,
+                title: updatedSubmission.title || null
+            }, hackathonId || null).catch((e: any) => console.warn('[changeSubmissionStatusController] audit log failed:', e?.message || e));
+        } catch (e: any) {
+            console.warn('[changeSubmissionStatusController] unexpected audit log error:', e?.message || e);
+        }
 
         return res.status(200).json({
             message: `Submission status updated to ${updatedSubmission.status}.`,
@@ -553,7 +669,14 @@ export const publishLeaderboardToggleController = async (req: AuthenticatedReque
         
         const hackathonId = (req as any).hackathonId;
         const result = await publishLeaderboardToggle(isPublished, adminId, hackathonId);
-        
+
+        // Audit log for leaderboard publish toggle
+        try {
+            await logAdminAudit(adminId || null, 'PUBLISH_LEADERBOARD_TOGGLE', { isPublished }, hackathonId || null);
+        } catch (e) {
+            console.warn('[publishLeaderboardToggleController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json({
             message: `Leaderboard status successfully set to ${isPublished ? 'PUBLISHED' : 'UNPUBLISHED'}.`,
             isPublished: result.isPublished
@@ -583,6 +706,13 @@ export const createAnnouncementController = async (req: AuthenticatedRequest, re
 
         const announcement = await createAnnouncement(adminId, title, content, targetCriteria || {}, scheduledAt, hackathonId);
 
+        // Audit log for announcement creation
+        try {
+            await logAdminAudit(adminId || null, 'CREATE_ANNOUNCEMENT', { announcementId: announcement?.id || null, title }, hackathonId || null);
+        } catch (e) {
+            console.warn('[createAnnouncementController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(201).json({
             message: "Announcement created successfully.",
             announcement
@@ -607,6 +737,13 @@ export const sendAnnouncementNowController = async (req: AuthenticatedRequest, r
 
         const result = await sendAnnouncementNow(announcementId);
 
+        // Audit log for sending announcement now
+        try {
+            await logAdminAudit(req.user?.id || null, 'SEND_ANNOUNCEMENT_NOW', { announcementId }, (req as any).hackathonId || null);
+        } catch (e) {
+            console.warn('[sendAnnouncementNowController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json(result);
 
     } catch (error: any) {
@@ -629,6 +766,13 @@ export const scheduleAnnouncementController = async (req: AuthenticatedRequest, 
         }
 
         const result = await scheduleAnnouncement(announcementId, scheduledAt);
+
+        // Audit log for scheduling announcement
+        try {
+            await logAdminAudit(req.user?.id || null, 'SCHEDULE_ANNOUNCEMENT', { announcementId, scheduledAt }, (req as any).hackathonId || null);
+        } catch (e) {
+            console.warn('[scheduleAnnouncementController] audit log failed:', (e as any)?.message || e);
+        }
 
         return res.status(200).json({
             message: `Announcement successfully scheduled for ${scheduledAt}.`,
@@ -750,6 +894,13 @@ export const updatePlatformSettingsController = async (req: AuthenticatedRequest
 
         const updated = await updatePlatformSettings(adminId, updates);
 
+        // Audit log for platform settings update (include hackathon if present)
+        try {
+            await logAdminAudit(adminId || null, 'UPDATE_PLATFORM_SETTINGS', { updates }, (req as any).hackathonId || null);
+        } catch (e) {
+            console.warn('[updatePlatformSettingsController] audit log failed:', (e as any)?.message || e);
+        }
+
         return res.status(200).json({
             message: "Settings updated successfully.",
             settings: updated
@@ -810,7 +961,7 @@ export const exportTeamsCSVController = async (req: AuthenticatedRequest, res: R
         };
 
         const header = keys.join(',');
-        const rows = exportData.map(row => keys.map(k => escapeCell(row[k])).join(','));
+        const rows = exportData.map((row: any) => keys.map((k: string) => escapeCell(row[k])).join(','));
         const csv = [header].concat(rows).join('\r\n');
 
         res.setHeader('Content-Type', 'text/csv');

@@ -3,7 +3,6 @@ import { AuthenticatedRequest } from "../../middlewares/authMiddleware";
 import { getAssignedTeams, getJudgeDashboardSummary, getSubmissionForEvaluation, saveEvaluationDraft, getAssignmentId, getEvaluationByTeamId, submitFinalEvaluation, updateSubmittedEvaluation, getMyReviews } from "../../services/judge/judge.service";
 import { getJudgeEvents as getJudgeEventsService } from "../../services/judge/judge.service";
 import { validateScoreRanges } from "../../utils/evaluation.validation";
-import { aggregateJudgeScores } from "../../services/admin/admin.service";
 
 // GET /api/judge/assignments (Get Assigned Teams List)
 
@@ -248,9 +247,13 @@ export const submitFinalEvaluationController = async (req: AuthenticatedRequest,
 
         // Trigger aggregation so leaderboards update in near-real-time.
         try {
-            await aggregateJudgeScores(hackathonId);
+            // Dynamic import to avoid static circular/import resolution issues at compile time
+            const adminMod: any = await import('../../services/admin/admin.service');
+            if (adminMod && typeof adminMod.aggregateJudgeScores === 'function') {
+                await adminMod.aggregateJudgeScores(hackathonId);
+            }
         } catch (aggErr: any) {
-            console.error("Aggregation Error [submitFinalEvaluationController]:", aggErr?.message || aggErr);
+            console.error("Aggregation Error [submitFinalEvaluationController]:", aggErr?.message ?? String(aggErr));
             // Do not fail the submission if aggregation fails; it's a best-effort background step.
         }
 
