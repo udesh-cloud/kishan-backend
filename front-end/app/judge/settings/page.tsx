@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { getCurrentUser, updatePassword, updateEmailPreferences, logout } from '@/lib/api';
+import { getCurrentUser, updatePassword, updateEmailPreferences, updateProfile, logout } from '@/lib/api';
 
 export default function JudgeSettingsPage() {
   const router = useRouter();
@@ -11,6 +11,24 @@ export default function JudgeSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'preferences'>('profile');
+
+  // Profile form state
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    first_name: '',
+    last_name: '',
+    bio: '',
+    phone: '',
+    linkedin_url: '',
+    github_url: '',
+  });
+
+  // Image upload state
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Password form state
   const [passwordForm, setPasswordForm] = useState({
@@ -30,6 +48,46 @@ export default function JudgeSettingsPage() {
   const [allowMarketingEmails, setAllowMarketingEmails] = useState(false);
   const [isUpdatingEmailPrefs, setIsUpdatingEmailPrefs] = useState(false);
 
+  // Handle file selection for avatar
+  const handleFileSelect = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image size must be less than 5MB');
+      return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      setPreviewImage(e.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (file) handleFileSelect(file);
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) handleFileSelect(file);
+  };
+
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -48,7 +106,25 @@ export default function JudgeSettingsPage() {
           return;
         }
 
-        setCurrentUser(me.user);
+        const userData = me.user as any;
+        
+        // Handle Supabase's nested structure
+        if (userData.Profiles) {
+          const profiles = Array.isArray(userData.Profiles) ? userData.Profiles[0] : userData.Profiles;
+          setCurrentUser({ ...userData, Profiles: profiles || null });
+          
+          // Initialize profile form
+          setProfileForm({
+            first_name: profiles?.first_name || '',
+            last_name: profiles?.last_name || '',
+            bio: profiles?.bio || '',
+            phone: profiles?.phone || '',
+            linkedin_url: profiles?.linkedin_url || '',
+            github_url: profiles?.github_url || '',
+          });
+        } else {
+          setCurrentUser(userData);
+        }
         
         // Load email preferences from user data if available
         if (me.user.allow_marketing !== undefined) {
@@ -64,6 +140,51 @@ export default function JudgeSettingsPage() {
 
     loadData();
   }, [router]);
+
+  // Handle profile field changes
+  const handleProfileFieldChange = (field: string, value: string) => {
+    setProfileForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Save profile
+  const handleSaveProfile = async () => {
+    try {
+      setSavingProfile(true);
+      setError(null);
+      
+      const dataToSave: any = { ...profileForm };
+      
+      // Include avatar if a new one was selected
+      if (previewImage && previewImage !== currentUser?.Profiles?.avatar_url) {
+        dataToSave.avatar_url = previewImage;
+      }
+      
+      const result = await updateProfile(dataToSave);
+      
+      if (result.error) {
+        setError(result.error);
+      } else {
+        setSuccessMessage('Profile updated successfully!');
+        setIsEditingProfile(false);
+        
+        // Update local state
+        setCurrentUser((prev: any) => ({
+          ...prev,
+          Profiles: {
+            ...prev?.Profiles,
+            ...profileForm,
+            avatar_url: previewImage || prev?.Profiles?.avatar_url,
+          },
+        }));
+        
+        setTimeout(() => setSuccessMessage(null), 3000);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to update profile');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const validatePassword = (password: string): string[] => {
     const errors: string[] = [];
@@ -173,14 +294,20 @@ export default function JudgeSettingsPage() {
     );
   }
 
+  const profile = currentUser?.Profiles;
+  const avatarUrl = previewImage || profile?.avatar_url;
+
   return (
     <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col">
+      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col h-screen sticky top-0">
         <div className="text-2xl font-silkscreen text-[#5425FF] mb-6">
           Judge Portal
         </div>
-        <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+        <nav className="flex-1 flex flex-col gap-3 text-[#475569] font-figtree">
+          <Link href="/judge/events" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
+            <span className="material-symbols-rounded text-lg">event</span> Switch Event
+          </Link>
           <Link
             href="/judge/dashboard"
             className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100"
@@ -196,14 +323,11 @@ export default function JudgeSettingsPage() {
           <Link href="/judge/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">notifications</span> Notifications
           </Link>
-          <Link href="/judge/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
-          </Link>
           <Link href="/judge/settings" className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold">
             <span className="material-symbols-rounded text-lg">settings</span> Settings
           </Link>
         </nav>
-        <div className="mt-auto pt-6">
+        <div className="border-t border-gray-200 pt-4">
           <button
             onClick={async () => {
               try {
@@ -228,8 +352,30 @@ export default function JudgeSettingsPage() {
             Settings
           </h1>
           <p className="text-[#64748b] font-figtree mt-1">
-            Manage your account security and preferences
+            Manage your profile, security, and preferences
           </p>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex gap-2 border-b border-gray-200">
+          {[
+            { id: 'profile', label: 'Profile', icon: 'person' },
+            { id: 'security', label: 'Security', icon: 'lock' },
+            { id: 'preferences', label: 'Preferences', icon: 'tune' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`flex items-center gap-2 px-4 py-3 font-figtree font-semibold transition-colors border-b-2 -mb-[2px] ${
+                activeTab === tab.id
+                  ? 'text-[#5425FF] border-[#5425FF]'
+                  : 'text-[#64748b] border-transparent hover:text-[#0f172a]'
+              }`}
+            >
+              <span className="material-symbols-rounded text-lg">{tab.icon}</span>
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {/* Messages */}
@@ -246,14 +392,233 @@ export default function JudgeSettingsPage() {
           </div>
         )}
 
-        {/* Security Settings */}
+        {/* Profile Tab */}
+        {activeTab === 'profile' && (
+          <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-xl font-silkscreen text-[#5425FF] flex items-center gap-2">
+                <span className="material-symbols-rounded">person</span>
+                Profile Information
+              </h2>
+              {!isEditingProfile ? (
+                <button
+                  onClick={() => setIsEditingProfile(true)}
+                  className="px-4 py-2 text-[#5425FF] border border-[#5425FF] rounded-xl font-figtree font-semibold hover:bg-[#EFEAFF] transition-colors flex items-center gap-2"
+                >
+                  <span className="material-symbols-rounded text-lg">edit</span>
+                  Edit Profile
+                </button>
+              ) : (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      setIsEditingProfile(false);
+                      setPreviewImage(null);
+                      // Reset form to current values
+                      setProfileForm({
+                        first_name: profile?.first_name || '',
+                        last_name: profile?.last_name || '',
+                        bio: profile?.bio || '',
+                        phone: profile?.phone || '',
+                        linkedin_url: profile?.linkedin_url || '',
+                        github_url: profile?.github_url || '',
+                      });
+                    }}
+                    className="px-4 py-2 text-[#64748b] border border-gray-300 rounded-xl font-figtree font-semibold hover:bg-gray-50 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleSaveProfile}
+                    disabled={savingProfile}
+                    className="px-4 py-2 bg-[#5425FF] text-white rounded-xl font-figtree font-semibold hover:bg-[#4319CC] transition-colors disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {savingProfile ? (
+                      <>
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        <span className="material-symbols-rounded text-lg">save</span>
+                        Save Changes
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-8">
+              {/* Avatar Section */}
+              <div className="flex flex-col items-center">
+                <div
+                  className={`w-32 h-32 rounded-2xl overflow-hidden border-2 ${
+                    isDragging ? 'border-[#5425FF] border-dashed' : 'border-gray-200'
+                  } ${isEditingProfile ? 'cursor-pointer' : ''}`}
+                  onDragOver={isEditingProfile ? handleDragOver : undefined}
+                  onDragLeave={isEditingProfile ? handleDragLeave : undefined}
+                  onDrop={isEditingProfile ? handleDrop : undefined}
+                  onClick={isEditingProfile ? () => fileInputRef.current?.click() : undefined}
+                >
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt="Avatar"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#5425FF] to-[#7C3AED] flex items-center justify-center text-white text-3xl font-silkscreen">
+                      {profileForm.first_name?.[0]}{profileForm.last_name?.[0]}
+                    </div>
+                  )}
+                </div>
+                {isEditingProfile && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleInputChange}
+                      className="hidden"
+                    />
+                    <p className="text-xs text-[#64748b] font-figtree mt-2 text-center">
+                      Click or drag to upload
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {/* Form Fields */}
+              <div className="flex-1 grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    First Name
+                  </label>
+                  {isEditingProfile ? (
+                    <input
+                      type="text"
+                      value={profileForm.first_name}
+                      onChange={(e) => handleProfileFieldChange('first_name', e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree">{profile?.first_name || 'Not set'}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    Last Name
+                  </label>
+                  {isEditingProfile ? (
+                    <input
+                      type="text"
+                      value={profileForm.last_name}
+                      onChange={(e) => handleProfileFieldChange('last_name', e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree">{profile?.last_name || 'Not set'}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    Email
+                  </label>
+                  <p className="text-[#64748b] font-figtree">{currentUser?.email || 'Not set'}</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    Phone
+                  </label>
+                  {isEditingProfile ? (
+                    <input
+                      type="tel"
+                      value={profileForm.phone}
+                      onChange={(e) => handleProfileFieldChange('phone', e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree">{profile?.phone || 'Not set'}</p>
+                  )}
+                </div>
+
+                <div className="col-span-2">
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    Bio
+                  </label>
+                  {isEditingProfile ? (
+                    <textarea
+                      value={profileForm.bio}
+                      onChange={(e) => handleProfileFieldChange('bio', e.target.value)}
+                      rows={3}
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF] resize-none"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree">{profile?.bio || 'No bio added'}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    <span className="flex items-center gap-1">
+                      <span className="material-symbols-rounded text-base">link</span>
+                      LinkedIn
+                    </span>
+                  </label>
+                  {isEditingProfile ? (
+                    <input
+                      type="url"
+                      value={profileForm.linkedin_url}
+                      onChange={(e) => handleProfileFieldChange('linkedin_url', e.target.value)}
+                      placeholder="https://linkedin.com/in/..."
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree truncate">
+                      {profile?.linkedin_url || 'Not set'}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
+                    <span className="flex items-center gap-1">
+                      <span className="material-symbols-rounded text-base">code</span>
+                      GitHub
+                    </span>
+                  </label>
+                  {isEditingProfile ? (
+                    <input
+                      type="url"
+                      value={profileForm.github_url}
+                      onChange={(e) => handleProfileFieldChange('github_url', e.target.value)}
+                      placeholder="https://github.com/..."
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+                    />
+                  ) : (
+                    <p className="text-[#0f172a] font-figtree truncate">
+                      {profile?.github_url || 'Not set'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Security Tab */}
+        {activeTab === 'security' && (
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 className="text-xl font-silkscreen text-[#5425FF] mb-4 flex items-center gap-2">
             <span className="material-symbols-rounded">lock</span>
-            Security Settings
+              Change Password
           </h2>
 
-          <form onSubmit={handlePasswordChange} className="space-y-4">
+            <form onSubmit={handlePasswordChange} className="space-y-4 max-w-md">
             <div>
               <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
                 Current Password
@@ -387,7 +752,11 @@ export default function JudgeSettingsPage() {
             </button>
           </form>
         </div>
+        )}
 
+        {/* Preferences Tab */}
+        {activeTab === 'preferences' && (
+          <>
         {/* Email Preferences */}
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 className="text-xl font-silkscreen text-[#5425FF] mb-4 flex items-center gap-2">
@@ -429,7 +798,7 @@ export default function JudgeSettingsPage() {
           </div>
         </div>
 
-        {/* Account Information (Read-only) */}
+            {/* Account Information */}
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 className="text-xl font-silkscreen text-[#5425FF] mb-4 flex items-center gap-2">
             <span className="material-symbols-rounded">account_circle</span>
@@ -462,8 +831,9 @@ export default function JudgeSettingsPage() {
             </div>
           </div>
         </div>
+          </>
+        )}
       </main>
     </div>
   );
 }
-

@@ -211,6 +211,35 @@ export async function getCurrentUser(): Promise<AuthResponse> {
   }
 }
 
+/**
+ * Update user profile
+ */
+export async function updateProfile(data: {
+  first_name?: string;
+  last_name?: string;
+  bio?: string;
+  phone?: string;
+  linkedin_url?: string;
+  github_url?: string;
+  avatar_url?: string;
+}): Promise<{ message: string; user?: any; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/auth/user/edit`, {
+      method: 'POST',
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return { message: result.message || 'Failed to update profile', error: result.message };
+    }
+    return result;
+  } catch (error: any) {
+    return { message: 'Network error. Please try again.', error: error.message };
+  }
+}
+
 // ---------- Public APIs ----------
 
 /**
@@ -867,7 +896,7 @@ export async function getEventInfo() {
   const response = await fetch(`${API_BASE_URL}/api/event/info`, {
     method: 'GET',
     headers: getHeaders(),
-    credentials: 'include'
+    credentials: 'include',
   });
   const result = await response.json();
   if (!response.ok) {
@@ -880,7 +909,7 @@ export async function getMyTeam() {
   const response = await fetch(`${API_BASE_URL}/api/teams/my-details`, {
     method: 'GET',
     credentials: 'include',
-      headers: getHeaders(),
+    headers: getHeaders(),
   });
   const result = await response.json();
   if (!response.ok) {
@@ -977,9 +1006,7 @@ export async function removeTeamMember(teamId: string, memberId: string): Promis
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/${teamId}/member/remove`, {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ memberId }),
     });
@@ -997,9 +1024,9 @@ export async function removeTeamMember(teamId: string, memberId: string): Promis
 export async function getMyTeamMembers(): Promise<{ members?: any[]; error?: string }> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/me/members`, {
-      method: "GET",
+      method: 'GET',
       headers: getHeaders(),
-      credentials: "include"
+      credentials: 'include',
     });
     const result = await response.json();
     if (!response.ok) {
@@ -1016,6 +1043,7 @@ export async function getPendingInvitations(): Promise<{ invitations?: any[]; er
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/me/pending-invites`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -1033,6 +1061,7 @@ export async function removeMemberById(memberId: string): Promise<{ message: str
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/member/${memberId}`, {
       method: 'DELETE',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();
@@ -1068,9 +1097,7 @@ export async function updateTeamDetails(updates: { name?: string }): Promise<{ m
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/update`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(updates),
     });
@@ -1122,6 +1149,7 @@ export async function getTeamMembers(teamId: string): Promise<{ members?: any[];
   try {
     const response = await fetch(`${API_BASE_URL}/api/teams/${teamId}/members`, {
       method: 'GET',
+      headers: getHeaders(),
       credentials: 'include',
     });
     const result = await response.json();

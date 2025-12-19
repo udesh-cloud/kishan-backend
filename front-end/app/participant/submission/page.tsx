@@ -13,6 +13,7 @@ import {
   finalizeSubmission,
   logout,
 } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 
 interface Submission {
   id: string;
@@ -27,6 +28,7 @@ interface Submission {
 
 export default function SubmissionPage() {
   const router = useRouter();
+  const { activeHackathonId } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -59,6 +61,9 @@ export default function SubmissionPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
+  
+  // Drag and drop state
+  const [isDragging, setIsDragging] = useState(false);
 
   // Calculate time remaining
   useEffect(() => {
@@ -109,6 +114,12 @@ export default function SubmissionPage() {
         }
         setCurrentUser(me.user);
 
+        // Check if hackathon is selected
+        if (!activeHackathonId) {
+          router.replace('/participant/discover');
+          return;
+        }
+
         // Get dashboard data to find submission ID
         const dashboardData = await getParticipantDashboard();
         
@@ -155,7 +166,7 @@ export default function SubmissionPage() {
     };
 
     loadData();
-  }, [router]);
+  }, [router, activeHackathonId]);
 
   // Handle file selection
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -192,6 +203,51 @@ export default function SubmissionPage() {
     // Reset file input
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     if (fileInput) fileInput.value = '';
+  };
+
+  // Handle drag and drop
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setFileError('Only .zip files are allowed');
+      setSelectedFile(null);
+      return;
+    }
+
+    // Validate file size (10MB)
+    const maxSize = 10 * 1024 * 1024; // 10MB in bytes
+    if (file.size > maxSize) {
+      setFileError('File size must be less than 10MB');
+      setSelectedFile(null);
+      return;
+    }
+
+    setFileError(null);
+    setSelectedFile(file);
   };
 
   // Handle save draft
@@ -360,9 +416,6 @@ export default function SubmissionPage() {
           </Link>
           <Link href="/participant/submission" className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold">
             <span className="material-symbols-rounded text-lg">inventory_2</span> Submission
-          </Link>
-          <Link href="/participant/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
           </Link>
           <Link href="/participant/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">notifications</span> Notifications
@@ -541,14 +594,24 @@ export default function SubmissionPage() {
                 />
               </div>
 
-              {(submissionStatus === 'draft' || submissionStatus === 'no_submission') && (
+              {(submissionStatus === 'draft' || submissionStatus === 'no_submission' || isEditing) && (
                 <div>
                   <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
                     Project File (ZIP) <span className="text-[#64748b] font-normal text-xs">(Max 10MB)</span>
                   </label>
                   
                   {/* File Upload Area */}
-                  <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-[#5425FF] transition-colors">
+                  <div
+                    onDragEnter={handleDragEnter}
+                    onDragLeave={handleDragLeave}
+                    onDragOver={handleDragOver}
+                    onDrop={handleDrop}
+                    className={`border-2 border-dashed rounded-xl p-6 text-center transition-all duration-200 ${
+                      isDragging
+                        ? 'border-[#5425FF] bg-[#EFEAFF] scale-[1.02]'
+                        : 'border-gray-300 hover:border-[#5425FF]'
+                    }`}
+                  >
                     <input
                       type="file"
                       id="file-upload"
@@ -562,9 +625,11 @@ export default function SubmissionPage() {
                         htmlFor="file-upload"
                         className="cursor-pointer flex flex-col items-center gap-2"
                       >
-                        <span className="material-symbols-rounded text-5xl text-[#5425FF]">upload_file</span>
+                        <span className={`material-symbols-rounded text-5xl transition-transform duration-200 ${isDragging ? 'text-[#5425FF] scale-110' : 'text-[#5425FF]'}`}>
+                          {isDragging ? 'file_download' : 'upload_file'}
+                        </span>
                         <p className="text-sm font-figtree text-[#0f172a] font-semibold">
-                          Click to upload or drag and drop
+                          {isDragging ? 'Drop your file here' : 'Click to upload or drag and drop'}
                         </p>
                         <p className="text-xs font-figtree text-[#64748b]">
                           Only .zip files up to 10MB

@@ -4,17 +4,16 @@ import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getCurrentUser, getJudgeDashboard, getAssignedTeams, getMyReviews, logout } from '@/lib/api';
-import { useHackathon } from '@/lib/HackathonContext';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export default function JudgeDashboardPage() {
   const router = useRouter();
-  const { activeHackathonId } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<any>(null);
   const [assignedTeams, setAssignedTeams] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
+  const [user, setUser] = useState<any>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -33,10 +32,13 @@ export default function JudgeDashboardPage() {
           return;
         }
 
-        // Check if hackathon is selected
-        if (!activeHackathonId) {
-          router.replace('/judge/events');
-          return;
+        // Handle Supabase's nested structure (Profiles might be an array)
+        const userData = me.user as any;
+        if (userData.Profiles) {
+          const profiles = Array.isArray(userData.Profiles) ? userData.Profiles[0] : userData.Profiles;
+          setUser({ ...userData, Profiles: profiles || null });
+        } else {
+          setUser(userData);
         }
 
         // Load dashboard data, assigned teams, and reviews in parallel
@@ -79,7 +81,7 @@ export default function JudgeDashboardPage() {
     };
 
     loadData();
-  }, [router, activeHackathonId]);
+  }, [router]);
 
   const statsCards = useMemo(() => {
     if (!dashboard) return [];
@@ -276,11 +278,11 @@ export default function JudgeDashboardPage() {
   return (
     <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col">
+      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col h-screen sticky top-0">
         <div className="text-2xl font-silkscreen text-[#5425FF] mb-6">
           Judge Portal
         </div>
-        <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+        <nav className="flex-1 flex flex-col gap-3 text-[#475569] font-figtree">
           <Link href="/judge/events" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">event</span> Switch Event
           </Link>
@@ -299,14 +301,11 @@ export default function JudgeDashboardPage() {
           <Link href="/judge/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">notifications</span> Notifications
           </Link>
-          <Link href="/judge/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
-          </Link>
           <Link href="/judge/settings" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">settings</span> Settings
           </Link>
         </nav>
-        <div className="mt-auto pt-6">
+        <div className="border-t border-gray-200 pt-4">
           <button
             onClick={async () => {
               try {
@@ -324,45 +323,103 @@ export default function JudgeDashboardPage() {
 
       {/* Main content */}
       <main className="flex-1 px-8 py-8 space-y-8">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-silkscreen text-[#0f172a]">
-              Dashboard
-            </h1>
-            <p className="text-[#64748b] font-figtree">
-              Overview of your assigned teams and evaluation progress
-            </p>
+        {/* Greeting Card */}
+        <div className="relative overflow-hidden rounded-2xl bg-white border border-gray-100 shadow-sm">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-[#5425FF]/10 to-transparent rounded-full -translate-y-1/2 translate-x-1/2" />
+          <div className="absolute bottom-0 left-0 w-32 h-32 bg-gradient-to-tr from-[#10B981]/10 to-transparent rounded-full translate-y-1/2 -translate-x-1/2" />
+          
+          <div className="relative p-6 flex items-center justify-between">
+            {/* User Info - Left */}
+            <div className="flex items-center gap-4">
+              <div className="relative">
+                {user?.Profiles?.avatar_url ? (
+                  <img 
+                    src={user.Profiles.avatar_url} 
+                    alt="Avatar" 
+                    className="w-12 h-12 rounded-xl object-cover ring-2 ring-[#5425FF]/20"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#5425FF] to-[#7C3AED] flex items-center justify-center text-lg font-silkscreen text-white shadow-lg">
+                    {user?.Profiles?.first_name?.[0]}{user?.Profiles?.last_name?.[0]}
+                  </div>
+                )}
+                {/* Judge Badge on Avatar */}
+                <div className="absolute -top-1 -right-1 w-5 h-5 bg-gradient-to-br from-[#F59E0B] to-[#D97706] rounded-full flex items-center justify-center shadow-md border-2 border-white">
+                  <span className="material-symbols-rounded text-white text-xs">star</span>
+                </div>
+              </div>
+              <div>
+                <p className="text-sm text-[#64748b] font-figtree mb-0.5">Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'},</p>
+                <h1 className="text-xl font-bold text-[#0f172a]">
+                  {user?.Profiles?.first_name} {user?.Profiles?.last_name}
+                </h1>
+              </div>
+            </div>
+            
+            {/* Judge Stats - Right */}
+            <div className="flex items-center gap-4">
+              {dashboard && (
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-[#EFEAFF] rounded-lg">
+                  <span className="material-symbols-rounded text-[#5425FF] text-sm">groups</span>
+                  <span className="text-sm font-semibold text-[#5425FF]">{dashboard.assignedTeamsCount || 0} Teams</span>
+                </div>
+              )}
+              {dashboard?.evaluationProgress && (
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-[#D1FAE5] rounded-lg">
+                  <span className="material-symbols-rounded text-[#10B981] text-sm">check_circle</span>
+                  <span className="text-sm font-semibold text-[#10B981]">{dashboard.evaluationProgress.completed || 0} Completed</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          {statsCards.map((card) => (
-            <div
-              key={card.title}
-              className="rounded-2xl px-5 py-4 flex items-center shadow-sm"
-              style={{ backgroundColor: card.color, color: '#ffffff' }}
-            >
-              <div className="flex flex-1 items-center gap-4">
-                <span
-                  className="w-14 h-14 rounded-full flex items-center justify-center"
-                  style={{ backgroundColor: '#ffffff22' }}
-                >
-                  <span className="material-symbols-rounded text-3xl">{card.icon}</span>
-                </span>
-                <div className="flex flex-col justify-center">
-                  <p className="text-lg font-semibold">{card.value}</p>
-                  <p className="text-sm font-figtree" style={{ color: '#e2e8f0' }}>
-                    {card.caption}
-                  </p>
-                  <p className="text-xs font-figtree" style={{ color: '#e2e8f0' }}>
-                    {card.title}
-                  </p>
+          {statsCards.map((card) => {
+            // Define links for clickable cards
+            const cardLinks: Record<string, string> = {
+              'Total Assigned': '/judge/assignments',
+              'Ready to Evaluate': '/judge/assignments',
+              'Completed': '/judge/reviews',
+              'Pending': '/judge/assignments',
+            };
+            
+            const isClickable = cardLinks[card.title];
+            const CardWrapper = isClickable ? Link : 'div';
+            const cardProps = isClickable 
+              ? { href: cardLinks[card.title] }
+              : {};
+            
+            return (
+              <CardWrapper
+                key={card.title}
+                {...cardProps}
+                className={`rounded-2xl px-5 py-4 flex items-center shadow-sm border border-gray-100 bg-white hover:shadow-md hover:border-[#5425FF]/20 transition-all ${isClickable ? 'cursor-pointer' : ''}`}
+              >
+                <div className="flex flex-1 items-center gap-4">
+                  <span
+                    className="w-14 h-14 rounded-full flex items-center justify-center"
+                    style={{ backgroundColor: card.iconBg }}
+                  >
+                    <span className="material-symbols-rounded text-3xl" style={{ color: card.color }}>{card.icon}</span>
+                  </span>
+                  <div className="flex flex-col justify-center flex-1 min-w-0">
+                    <p className="text-lg font-semibold text-[#0f172a] truncate">{card.value}</p>
+                    <p className="text-sm font-figtree text-[#64748b] truncate">
+                      {card.caption}
+                    </p>
+                    <p className="text-xs font-figtree text-[#94a3b8] truncate">
+                      {card.title}
+                    </p>
+                  </div>
+                  {isClickable && (
+                    <span className="material-symbols-rounded text-[#94a3b8] hover:text-[#5425FF]">chevron_right</span>
+                  )}
                 </div>
-              </div>
-            </div>
-          ))}
+              </CardWrapper>
+            );
+          })}
         </div>
 
         {/* Charts Section */}

@@ -13,6 +13,7 @@ import {
   getMyTeamMembers,
   logout,
 } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 
 interface TeamMember {
   id: string;
@@ -49,6 +50,7 @@ interface Team {
 
 export default function TeamsPage() {
   const router = useRouter();
+  const { activeHackathonId } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +90,12 @@ export default function TeamsPage() {
           router.replace('/');
           return;
         }
+        
+        // Check if hackathon is selected
+        if (!activeHackathonId) {
+          router.replace('/participant/discover');
+          return;
+        }
 
         setCurrentUserId(me.user.id);
         await loadTeamData(me.user.id); // Pass user ID directly
@@ -99,7 +107,7 @@ export default function TeamsPage() {
     };
 
     load();
-  }, [router]);
+  }, [router, activeHackathonId]);
 
   const loadTeamData = async (userId: string) => {
     try {
@@ -325,9 +333,6 @@ export default function TeamsPage() {
           </Link>
           <Link href="/participant/submission" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">inventory_2</span> Submission
-          </Link>
-          <Link href="/participant/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
           </Link>
           <Link href="/participant/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">notifications</span> Notifications

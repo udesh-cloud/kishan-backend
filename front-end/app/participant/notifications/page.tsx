@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getCurrentUser, getNotifications, markNotificationRead, logout } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 
 interface Notification {
   id: string;
@@ -17,6 +18,7 @@ interface Notification {
 
 export default function NotificationsPage() {
   const router = useRouter();
+  const { activeHackathonId } = useHackathon();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -32,6 +34,17 @@ export default function NotificationsPage() {
         const me = await getCurrentUser();
         if (!me.user) {
           router.push('/login');
+          return;
+        }
+
+        // Check if hackathon is selected (context or localStorage fallback)
+        const storedHackathonId = typeof window !== 'undefined' 
+          ? localStorage.getItem('nextor_active_hackathon_id') 
+          : null;
+        const hackathonId = activeHackathonId || storedHackathonId;
+        
+        if (!hackathonId) {
+          router.replace('/participant/discover');
           return;
         }
 
@@ -51,7 +64,7 @@ export default function NotificationsPage() {
     };
 
     loadData();
-  }, [router]);
+  }, [router, activeHackathonId]);
 
   const handleMarkAsRead = async (notificationId: string) => {
     try {
@@ -145,6 +158,9 @@ export default function NotificationsPage() {
           Participant Portal
         </div>
         <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+          <Link href="/participant/discover" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
+            <span className="material-symbols-rounded text-lg">explore</span> Discover
+          </Link>
           <Link
             href="/participant/dashboard"
             className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100"
@@ -157,11 +173,15 @@ export default function NotificationsPage() {
           <Link href="/participant/submission" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">inventory_2</span> Submission
           </Link>
-          <Link href="/participant/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
-          </Link>
-          <Link href="/participant/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold">
-            <span className="material-symbols-rounded text-lg">notifications</span> Notifications
+          <Link href="/participant/notifications" className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#EFEAFF] text-[#5425FF] font-semibold">
+            <span className="flex items-center gap-3">
+              <span className="material-symbols-rounded text-lg">notifications</span> Notifications
+            </span>
+            {unreadCount > 0 && (
+              <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full min-w-[20px] text-center">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </Link>
           <Link href="/participant/settings" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">settings</span> Settings

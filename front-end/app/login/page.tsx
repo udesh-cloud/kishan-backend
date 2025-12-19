@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { login, LoginData } from '@/lib/api';
 
 export default function LoginPage() {
@@ -94,8 +95,54 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#E9E3FF] to-[#E9FFE5] px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#E9E3FF] to-[#E9FFE5] px-4 relative overflow-hidden">
+      {/* Floating Decorations */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        {/* Left Side */}
+        <div className="absolute top-[8%] left-[3%] w-20 h-20 animate-float-slow opacity-65">
+          <Image src="/images/decoration-1.svg" alt="" width={114} height={114} className="w-full h-full" />
+        </div>
+        <div className="absolute top-[45%] left-[5%] w-24 h-24 animate-float-medium opacity-55">
+          <Image src="/images/decoration-2.svg" alt="" width={114} height={114} className="w-full h-full rotate-12" />
+        </div>
+        <div className="absolute bottom-[12%] left-[4%] w-22 h-20 animate-float-fast opacity-60">
+          <Image src="/images/decoration-3.svg" alt="" width={119} height={105} className="w-full h-full -rotate-10" />
+        </div>
+
+        {/* Left of Card */}
+        <div className="absolute top-1/2 left-[22%] -translate-y-1/2 w-20 h-20 animate-float-slow opacity-60">
+          <Image src="/images/decoration-1.svg" alt="" width={114} height={114} className="w-full h-full rotate-30" />
+        </div>
+
+        {/* Right Side */}
+        <div className="absolute top-[10%] right-[4%] w-22 h-22 animate-float-medium opacity-60">
+          <Image src="/images/decoration-2.svg" alt="" width={114} height={114} className="w-full h-full" />
+        </div>
+        <div className="absolute top-[50%] right-[3%] w-24 h-24 animate-float-slow opacity-55">
+          <Image src="/images/decoration-3.svg" alt="" width={119} height={105} className="w-full h-full rotate-15" />
+        </div>
+        <div className="absolute bottom-[8%] right-[5%] w-20 h-20 animate-float-fast opacity-65">
+          <Image src="/images/decoration-1.svg" alt="" width={114} height={114} className="w-full h-full rotate-45" />
+        </div>
+
+        {/* Right of Card */}
+        <div className="absolute top-1/2 right-[22%] -translate-y-1/2 w-20 h-20 animate-float-medium opacity-60">
+          <Image src="/images/decoration-2.svg" alt="" width={114} height={114} className="w-full h-full -rotate-15" />
+        </div>
+
+        {/* Top Center */}
+        <div className="absolute top-[5%] left-1/3 w-16 h-14 animate-float-fast opacity-45">
+          <Image src="/images/decoration-3.svg" alt="" width={119} height={105} className="w-full h-full rotate-8" />
+        </div>
+
+        {/* Bottom Center */}
+        <div className="absolute bottom-[5%] right-1/3 w-16 h-16 animate-float-medium opacity-50">
+          <Image src="/images/decoration-1.svg" alt="" width={114} height={114} className="w-full h-full -rotate-20" />
+        </div>
+      </div>
+
+      {/* Login Card */}
+      <div className="w-full max-w-md bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-8 relative z-10">
         <div className="text-center mb-8">
           <h1 className="text-4xl font-silkscreen text-[#5425FF] mb-2">Log In</h1>
           <p className="text-[#6A6A6A] font-figtree">Welcome back to HackOnX</p>
@@ -181,9 +228,48 @@ export default function LoginPage() {
           </p>
         </div>
       </div>
+
+      {/* Animation Styles */}
+      <style jsx>{`
+        @keyframes float-slow {
+          0%, 100% {
+            transform: translateY(0) rotate(0deg);
+          }
+          50% {
+            transform: translateY(-20px) rotate(5deg);
+          }
+        }
+        
+        @keyframes float-medium {
+          0%, 100% {
+            transform: translateY(0) rotate(0deg);
+          }
+          50% {
+            transform: translateY(-15px) rotate(-5deg);
+          }
+        }
+        
+        @keyframes float-fast {
+          0%, 100% {
+            transform: translateY(0) rotate(0deg);
+          }
+          50% {
+            transform: translateY(-10px) rotate(8deg);
+          }
+        }
+        
+        :global(.animate-float-slow) {
+          animation: float-slow 6s ease-in-out infinite;
+        }
+        
+        :global(.animate-float-medium) {
+          animation: float-medium 4s ease-in-out infinite;
+        }
+        
+        :global(.animate-float-fast) {
+          animation: float-fast 3s ease-in-out infinite;
+        }
+      `}</style>
     </div>
   );
 }
-
-
-

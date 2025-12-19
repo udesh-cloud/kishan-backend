@@ -118,9 +118,12 @@ export default function JudgeReviewsPage() {
   return (
     <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col">
+      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col h-screen sticky top-0">
         <div className="text-2xl font-silkscreen text-[#5425FF] mb-6">Judge Portal</div>
-        <nav className="flex flex-col gap-3 text-[#475569] font-figtree">
+        <nav className="flex-1 flex flex-col gap-3 text-[#475569] font-figtree">
+          <Link href="/judge/events" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
+            <span className="material-symbols-rounded text-lg">event</span> Switch Event
+          </Link>
           <Link href="/judge/dashboard" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">dashboard</span> Dashboard
           </Link>
@@ -136,14 +139,11 @@ export default function JudgeReviewsPage() {
           <Link href="/judge/notifications" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">notifications</span> Notifications
           </Link>
-          <Link href="/judge/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
-          </Link>
           <Link href="/judge/settings" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">settings</span> Settings
           </Link>
         </nav>
-        <div className="mt-auto pt-6">
+        <div className="border-t border-gray-200 pt-4">
           <button
             onClick={async () => {
               try {

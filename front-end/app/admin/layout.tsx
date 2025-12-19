@@ -80,48 +80,76 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isInManagerMode = !!(activeHackathonId || storedHackathonId);
 
   // Navigation items only shown in Manager Mode (after selecting a hackathon)
-  const managerModeNav = [
+  const managerToolsNav = [
     { href: '/admin', label: 'Overview', icon: 'dashboard' },
     { href: '/admin/judges', label: 'Judges', icon: 'gavel' },
     { href: '/admin/teams', label: 'Teams', icon: 'groups' },
-    { href: '/admin/assignments', label: 'Assignments', icon: 'table_chart' },
-    { href: '/admin/submissions', label: 'Submissions', icon: 'inventory_2' },
+    { href: '/admin/assignments', label: 'Assignments', icon: 'assignment' },
+    { href: '/admin/submissions', label: 'Submissions', icon: 'description' },
     { href: '/admin/leaderboard', label: 'Leaderboard', icon: 'leaderboard' },
     { href: '/admin/announcements', label: 'Announcements', icon: 'campaign' },
     { href: '/admin/system-logs', label: 'System Logs', icon: 'article' },
   ];
 
+  const systemUtilitiesNav = [
+    { href: '/admin/audit-logs', label: 'Audit Logs', icon: 'history' },
+    { href: '/admin/settings', label: 'Settings', icon: 'settings' },
+  ];
+
   return (
     <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] flex">
-      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col">
+      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col h-screen sticky top-0">
         <div className="text-2xl font-silkscreen text-[#5425FF] mb-6">Admin Portal</div>
-        <nav className="flex flex-col gap-2 text-[#475569] font-figtree">
+        <nav className="flex-1 flex flex-col gap-1 text-[#475569] font-figtree overflow-y-auto">
           {/* My Hackathons - Always visible */}
           <Link
             href="/admin/hackathons"
-            className={`flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100 ${
-              pathname === '/admin/hackathons' ? 'bg-[#EFEAFF] text-[#5425FF] font-semibold' : ''
+            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-gray-100 ${
+              pathname === '/admin/hackathons' ? 'bg-[#5425FF] text-white font-semibold' : ''
             }`}
           >
             <span className="material-symbols-rounded text-lg">event</span>
             My Hackathons
           </Link>
 
-          {/* Manager Mode Navigation - Only shown when hackathon is selected */}
+          {/* Manager Tools - Only shown when hackathon is selected */}
           {isInManagerMode && (
             <>
-              <div className="my-3 border-t border-gray-200" />
-              <div className="px-3 py-1 text-xs font-semibold text-[#94a3b8] uppercase tracking-wide">
-                Manager Mode
+              <div className="mt-4 mb-2">
+                <div className="px-3 py-1 text-xs font-semibold text-[#5425FF] uppercase tracking-wide">
+                  Manager Tools
+                </div>
               </div>
-              {managerModeNav.map((item) => {
+              {managerToolsNav.map((item) => {
                 const active = pathname === item.href;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100 ${
-                      active ? 'bg-[#EFEAFF] text-[#5425FF] font-semibold' : ''
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-gray-100 ${
+                      active ? 'bg-[#5425FF] text-white font-semibold' : ''
+                    }`}
+                  >
+                    <span className="material-symbols-rounded text-lg">{item.icon}</span>
+                    {item.label}
+                  </Link>
+                );
+              })}
+
+              {/* System Utilities */}
+              <div className="mt-4 mb-2">
+                <div className="px-3 py-1 text-xs font-semibold text-[#94a3b8] uppercase tracking-wide">
+                  System Utilities
+                </div>
+              </div>
+              {systemUtilitiesNav.map((item) => {
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-gray-100 ${
+                      active ? 'bg-[#5425FF] text-white font-semibold' : ''
                     }`}
                   >
                     <span className="material-symbols-rounded text-lg">{item.icon}</span>
@@ -133,35 +161,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
         </nav>
 
-        {/* Exit Manager Mode button - shown when in manager mode */}
-        {isInManagerMode && (
-          <div className="mt-4 pt-4 border-t border-gray-200">
-            <button
-              onClick={() => {
-                localStorage.removeItem('nextor_active_hackathon_id');
-                setActiveHackathonId(null);
-                router.push('/admin/hackathons');
-              }}
-              className="w-full px-4 py-2 rounded-xl border border-[#5425FF] text-[#5425FF] font-figtree font-semibold hover:bg-[#EFEAFF] transition-colors flex items-center justify-center gap-2 text-sm"
-            >
-              <span className="material-symbols-rounded text-lg">exit_to_app</span>
-              Exit Manager Mode
-            </button>
-          </div>
-        )}
-
-        <div className="mt-auto pt-6">
+        {/* Sign Out button */}
+        <div className="pt-4">
           <button
             onClick={async () => {
               try {
                 await logout();
               } finally {
+                localStorage.removeItem('nextor_active_hackathon_id');
+                setActiveHackathonId(null);
                 router.replace('/login');
               }
             }}
-            className="w-full px-4 py-3 rounded-xl bg-red-500 text-white font-figtree font-semibold hover:bg-red-600 transition-colors flex items-center justify-center gap-2"
+            className="w-full px-4 py-3 rounded-xl bg-[#3730A3] text-white font-figtree font-semibold hover:bg-[#4338CA] transition-colors flex items-center justify-center gap-2 uppercase text-sm tracking-wide"
           >
-            <span className="material-symbols-rounded">logout</span> Logout
+            <span className="material-symbols-rounded text-lg">logout</span>
+            Sign Out
           </button>
         </div>
       </aside>

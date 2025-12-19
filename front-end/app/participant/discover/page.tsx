@@ -106,9 +106,6 @@ export default function DiscoverHackathonsPage() {
           >
             <span className="material-symbols-rounded text-lg">explore</span> Discover
           </Link>
-          <Link href="/participant/profile" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
-            <span className="material-symbols-rounded text-lg">person</span> Profile
-          </Link>
           <Link href="/participant/settings" className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-100">
             <span className="material-symbols-rounded text-lg">settings</span> Settings
           </Link>
