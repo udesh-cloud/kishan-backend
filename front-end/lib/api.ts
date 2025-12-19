@@ -813,7 +813,8 @@ export async function adminPublishLeaderboardToggle(shouldPublish: boolean) {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
-    body: JSON.stringify({ shouldPublish }),
+    // backend expects field named `isPublished`
+    body: JSON.stringify({ isPublished: shouldPublish }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to toggle publish');

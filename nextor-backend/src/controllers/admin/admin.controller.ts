@@ -641,8 +641,16 @@ export const getInternalLeaderboardController = async (req: AuthenticatedRequest
             category: req.query.category as string,
         };
 
+        // Parse optional isPublished query param: supports 'true'|'false' or omitted
+        let isPublishedFilter: boolean | undefined = undefined;
+        const isPublishedQ = req.query.isPublished as string | undefined;
+        if (typeof isPublishedQ === 'string') {
+            if (isPublishedQ === 'true') isPublishedFilter = true;
+            else if (isPublishedQ === 'false') isPublishedFilter = false;
+        }
+
         const hackathonId = (req as any).hackathonId;
-        const result = await getInternalLeaderboard(page, limit, filters, false, hackathonId); // false for isPublishedFilter
+        const result = await getInternalLeaderboard(page, limit, filters, isPublishedFilter, hackathonId);
 
         return res.status(200).json({
             message: "Internal leaderboard retrieved successfully.",

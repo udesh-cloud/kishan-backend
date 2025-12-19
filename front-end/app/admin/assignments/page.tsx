@@ -25,10 +25,10 @@ export default function AdminAssignmentsPage() {
   );
   const [reassignForm, setReassignForm] = useState({ teamId: '', oldJudgeId: '', newJudgeId: '' });
   const [working, setWorking] = useState(false);
-  const [showReassign, setShowReassign] = useState(false);
+  // NOTE: Reassign will be shown as an inline tab instead of a modal
   
-  // Tab state for assignment methods
-  const [activeTab, setActiveTab] = useState<'manual' | 'csv' | 'bulk-select'>('manual');
+  // Tab state for assignment methods (includes reassign & autobalance)
+  const [activeTab, setActiveTab] = useState<'manual' | 'csv' | 'bulk-select' | 'reassign' | 'autobalance'>('manual');
   
   // CSV import state
   const [csvFile, setCsvFile] = useState<File | null>(null);
@@ -373,7 +373,6 @@ export default function AdminAssignmentsPage() {
       if (!teamId || !oldJudgeId || !newJudgeId) throw new Error('All fields are required for reassignment');
       const res = await adminReassignTeam({ teamId, oldJudgeId, newJudgeId });
       setMessage(res.message || 'Team reassigned successfully');
-      setShowReassign(false);
       setReassignForm({ teamId: '', oldJudgeId: '', newJudgeId: '' });
       await load();
     } catch (e: any) {
@@ -435,13 +434,13 @@ export default function AdminAssignmentsPage() {
       {/* Assignment Methods - Tabbed Interface */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Tab Headers */}
-        <div className="flex border-b border-gray-200">
+        <div className="flex border-b border-gray-200 overflow-x-auto">
           <button
             onClick={() => setActiveTab('manual')}
-            className={`flex-1 px-6 py-4 font-figtree font-semibold text-base transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
               activeTab === 'manual'
-                ? 'bg-[#5425FF] text-white'
-                : 'bg-gray-50 text-[#64748b] hover:bg-gray-100'
+                ? 'bg-[#7B61FF] text-white'
+                : 'bg-white text-[#64748b] hover:bg-gray-50'
             }`}
           >
             <span className="material-symbols-rounded text-xl">touch_app</span>
@@ -449,10 +448,10 @@ export default function AdminAssignmentsPage() {
           </button>
           <button
             onClick={() => setActiveTab('csv')}
-            className={`flex-1 px-6 py-4 font-figtree font-semibold text-base transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
               activeTab === 'csv'
-                ? 'bg-[#5425FF] text-white'
-                : 'bg-gray-50 text-[#64748b] hover:bg-gray-100'
+                ? 'bg-[#7B61FF] text-white'
+                : 'bg-white text-[#64748b] hover:bg-gray-50'
             }`}
           >
             <span className="material-symbols-rounded text-xl">upload_file</span>
@@ -460,14 +459,38 @@ export default function AdminAssignmentsPage() {
           </button>
           <button
             onClick={() => setActiveTab('bulk-select')}
-            className={`flex-1 px-6 py-4 font-figtree font-semibold text-base transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
               activeTab === 'bulk-select'
-                ? 'bg-[#5425FF] text-white'
-                : 'bg-gray-50 text-[#64748b] hover:bg-gray-100'
+                ? 'bg-[#7B61FF] text-white'
+                : 'bg-white text-[#64748b] hover:bg-gray-50'
             }`}
           >
             <span className="material-symbols-rounded text-xl">checklist</span>
             Bulk Multi-Select
+          </button>
+
+          <button
+            onClick={() => setActiveTab('reassign')}
+            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
+              activeTab === 'reassign'
+                ? 'bg-[#7B61FF] text-white'
+                : 'bg-white text-[#64748b] hover:bg-gray-50'
+            }`}
+          >
+            <span className="material-symbols-rounded text-xl">swap_horiz</span>
+            Reassign Team
+          </button>
+
+          <button
+            onClick={() => setActiveTab('autobalance')}
+            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
+              activeTab === 'autobalance'
+                ? 'bg-[#7B61FF] text-white'
+                : 'bg-white text-[#64748b] hover:bg-gray-50'
+            }`}
+          >
+            <span className="material-symbols-rounded text-xl">balance</span>
+            Auto-Balance
           </button>
         </div>
 
@@ -807,98 +830,117 @@ export default function AdminAssignmentsPage() {
               </button>
             </div>
           )}
+
+          {/* Reassign Tab (inline) */}
+          {activeTab === 'reassign' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
+                  <span className="material-symbols-rounded">swap_horiz</span>
+                  Reassign Team
+                </h2>
+                <p className="text-sm text-[#64748b] font-figtree">Move a team from one judge to another.</p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Team</label>
+                  <select
+                    value={reassignForm.teamId}
+                    onChange={(e) => setReassignForm((p) => ({ ...p, teamId: e.target.value }))}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                  >
+                    <option value="">-- Select Team --</option>
+                    {teams.map((team) => (
+                      <option key={team.id} value={team.id}>{team.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Current Judge</label>
+                  <select
+                    value={reassignForm.oldJudgeId}
+                    onChange={(e) => setReassignForm((p) => ({ ...p, oldJudgeId: e.target.value }))}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                  >
+                    <option value="">-- Select Current Judge --</option>
+                    {judges.map((judge) => (
+                      <option key={judge.id} value={judge.id}>
+                        {judge.firstName} {judge.lastName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">New Judge</label>
+                  <select
+                    value={reassignForm.newJudgeId}
+                    onChange={(e) => setReassignForm((p) => ({ ...p, newJudgeId: e.target.value }))}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                  >
+                    <option value="">-- Select New Judge --</option>
+                    {judges.map((judge) => (
+                      <option key={judge.id} value={judge.id}>
+                        {judge.firstName} {judge.lastName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                disabled={working}
+                onClick={runReassign}
+                className="mt-2 w-full px-5 py-3 rounded-xl bg-blue-500 text-white font-figtree font-semibold hover:bg-blue-600 disabled:opacity-50"
+              >
+                {working ? (
+                  <>
+                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white inline-block mr-2" />
+                    Working...
+                  </>
+                ) : (
+                  'Reassign Team'
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Auto-Balance Tab (inline) */}
+          {activeTab === 'autobalance' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
+                  <span className="material-symbols-rounded">balance</span>
+                  Auto-Balance
+                </h2>
+                <p className="text-sm text-[#64748b] font-figtree">Automatically redistribute assignments to balance judge workloads.</p>
+              </div>
+              <div>
+                <button
+                  onClick={runAutoBalance}
+                  disabled={working}
+                  className="px-6 py-4 rounded-xl border-2 border-yellow-500 text-yellow-600 font-figtree font-semibold hover:bg-yellow-500 hover:text-white transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {working ? (
+                    <>
+                      <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-yellow-600 inline-block mr-2" />
+                      Working...
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-rounded">balance</span>
+                      Run Auto-Balance
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
 
-      {/* Additional Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <button
-          onClick={() => setShowReassign(!showReassign)}
-          className="px-6 py-4 rounded-xl border-2 border-blue-500 text-blue-500 font-figtree font-semibold hover:bg-blue-500 hover:text-white transition-colors flex items-center justify-center gap-2"
-        >
-          <span className="material-symbols-rounded">swap_horiz</span>
-          Reassign Team
-        </button>
-
-        <button
-          onClick={runAutoBalance}
-          disabled={working}
-          className="px-6 py-4 rounded-xl border-2 border-yellow-500 text-yellow-600 font-figtree font-semibold hover:bg-yellow-500 hover:text-white transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-        >
-          <span className="material-symbols-rounded">balance</span>
-          Auto-Balance
-        </button>
-      </div>
-
-      {/* Reassign Modal */}
-      {showReassign && (
-        <div className="bg-white rounded-2xl p-6 shadow-lg border-2 border-blue-500">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-xl font-silkscreen text-blue-600 flex items-center gap-2">
-              <span className="material-symbols-rounded">swap_horiz</span>
-              Reassign Team
-            </h3>
-            <button
-              onClick={() => setShowReassign(false)}
-              className="text-gray-500 hover:text-gray-700"
-            >
-              <span className="material-symbols-rounded">close</span>
-            </button>
-          </div>
-          <div className="space-y-3">
-            <div>
-              <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Team</label>
-              <select
-                value={reassignForm.teamId}
-                onChange={(e) => setReassignForm((p) => ({ ...p, teamId: e.target.value }))}
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">-- Select Team --</option>
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>{team.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Current Judge</label>
-              <select
-                value={reassignForm.oldJudgeId}
-                onChange={(e) => setReassignForm((p) => ({ ...p, oldJudgeId: e.target.value }))}
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">-- Select Current Judge --</option>
-                {judges.map((judge) => (
-                  <option key={judge.id} value={judge.id}>
-                    {judge.firstName} {judge.lastName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">New Judge</label>
-              <select
-                value={reassignForm.newJudgeId}
-                onChange={(e) => setReassignForm((p) => ({ ...p, newJudgeId: e.target.value }))}
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">-- Select New Judge --</option>
-                {judges.map((judge) => (
-                  <option key={judge.id} value={judge.id}>
-                    {judge.firstName} {judge.lastName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <button
-            disabled={working}
-            onClick={runReassign}
-            className="mt-4 w-full px-5 py-3 rounded-xl bg-blue-500 text-white font-figtree font-semibold hover:bg-blue-600 disabled:opacity-50"
-          >
-            {working ? 'Working...' : 'Reassign Team'}
-          </button>
-        </div>
-      )}
+      
 
       {/* Assignment Matrix */}
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">

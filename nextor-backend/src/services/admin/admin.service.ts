@@ -1197,7 +1197,8 @@ export const getInternalLeaderboard = async (
         page: number = 1, 
         limit: number = 50, // Set a sensible default limit
         filters: any = {}, 
-        isPublishedFilter: boolean = false,
+        // `isPublishedFilter` can be true/false to explicitly filter, or undefined to return all
+        isPublishedFilter?: boolean,
         hackathonId?: string
     ): Promise<any> => {
 
@@ -1211,9 +1212,9 @@ export const getInternalLeaderboard = async (
 
     // --- 1. Apply Filters ---
 
-    if (isPublishedFilter) {
-        // Apply filter to only return published results (used by public endpoint)
-        query = query.eq("is_published", true);
+    if (typeof isPublishedFilter === 'boolean') {
+        // Apply explicit published/unpublished filter when provided
+        query = query.eq("is_published", isPublishedFilter);
     }
     
     if (filters.teamName) {
