@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { adminCreateJudge, adminDeleteJudge, adminGetJudges, adminUpdateJudge } from '@/lib/api';
 
 type Judge = {
@@ -19,7 +19,7 @@ export default function AdminJudgesPage() {
   const [message, setMessage] = useState<string | null>(null);
 
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const [limit] = useState(6);
   const [totalCount, setTotalCount] = useState(0);
   const [judges, setJudges] = useState<Judge[]>([]);
 
@@ -109,6 +109,87 @@ export default function AdminJudgesPage() {
     }
   };
 
+  function RowActions({
+    j,
+  }: {
+    j: Judge;
+  }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+      const handler = (e: MouseEvent) => {
+        if (!ref.current) return;
+        if (ref.current.contains(e.target as Node)) return;
+        setOpen(false);
+      };
+      document.addEventListener('mousedown', handler);
+      return () => document.removeEventListener('mousedown', handler);
+    }, []);
+
+    return (
+      <div className="relative" ref={ref}>
+        <button
+          type="button"
+          aria-label="Open actions"
+          onClick={() => setOpen((s) => !s)}
+          className="p-2 rounded-full hover:bg-gray-100"
+        >
+          <span className="material-symbols-rounded">more_vert</span>
+        </button>
+        {open && (
+          <div className="absolute right-full mr-2 top-1/2 -translate-y-1/2 w-48 bg-white border border-gray-100 rounded-xl shadow-lg z-20 p-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                toggleActive(j.id, j.isActive);
+              }}
+              className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-gray-50 flex items-center gap-2"
+            >
+              <span className="material-symbols-rounded text-base text-gray-600">{j.isActive ? 'person_remove' : 'person_add'}</span>
+              <span>{j.isActive ? 'Deactivate' : 'Activate'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                resetPassword(j.id);
+              }}
+              className="w-full text-left px-3 py-2 rounded-md text-sm hover:bg-gray-50 flex items-center gap-2"
+            >
+              <span className="material-symbols-rounded text-base text-gray-600">vpn_key</span>
+              <span>Reset Password</span>
+            </button>
+            <div className="border-t border-gray-100 my-2" />
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                deleteJudge(j.id, 'soft');
+              }}
+              className="w-full text-left px-3 py-2 rounded-md text-sm text-yellow-700 hover:bg-yellow-50 flex items-center gap-2"
+            >
+              <span className="material-symbols-rounded text-base text-yellow-700">delete_outline</span>
+              <span>Remove (soft)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                deleteJudge(j.id, 'hard');
+              }}
+              className="w-full text-left mt-1 px-3 py-2 rounded-md text-sm text-red-700 hover:bg-red-50 flex items-center gap-2"
+            >
+              <span className="material-symbols-rounded text-base text-red-700">delete_forever</span>
+              <span>Remove (hard)</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -120,11 +201,11 @@ export default function AdminJudgesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
-          { label: 'Total', value: totalCount, color: '#5425FF' },
-          { label: 'Active', value: stats.active, color: '#10B981' },
-          { label: 'Inactive', value: stats.inactive, color: '#F59E0B' },
+          { label: 'Total', value: totalCount, color: '#5425FF', bgGradient: 'from-slate-50 to-white' },
+          { label: 'Active', value: stats.active, color: '#10B981', bgGradient: 'from-emerald-50 to-white' },
+          { label: 'Inactive', value: stats.inactive, color: '#F59E0B', bgGradient: 'from-orange-50 to-white' },
         ].map((c) => (
-          <div key={c.label} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+          <div key={c.label} className={`bg-gradient-to-br ${c.bgGradient} rounded-2xl p-4 shadow-sm border border-gray-100 hover:border-[#5425FF]/30 hover:shadow-md transition-all duration-200`}>
             <p className="text-sm font-figtree text-[#64748b]">{c.label}</p>
             <p className="text-2xl font-semibold" style={{ color: c.color }}>
               {c.value}
@@ -188,15 +269,13 @@ export default function AdminJudgesPage() {
       {/* Table */}
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-silkscreen text-[#5425FF] flex items-center gap-2">
-            <span className="material-symbols-rounded">list</span>
-            Judges List
-          </h2>
+          <h2 className="text-xl font-silkscreen text-[#5425FF]">Judges List</h2>
           <button
             onClick={load}
-            className="px-4 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
+            aria-label="Refresh"
+            className="p-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
           >
-            Refresh
+            <span className="material-symbols-rounded">refresh</span>
           </button>
         </div>
 
@@ -207,24 +286,32 @@ export default function AdminJudgesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm font-figtree">
+            <table className="w-full text-base font-figtree">
               <thead>
-                <tr className="text-left text-[#64748b]">
-                  <th className="py-2">Name</th>
+                <tr className="text-left text-[#64748b] bg-gray-50">
+                  <th className="py-2 pl-6">Name</th>
                   <th className="py-2">Email</th>
                   <th className="py-2">Active</th>
                   <th className="py-2">Load</th>
-                  <th className="py-2">Actions</th>
+                  <th className="py-2 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {judges.map((j) => (
-                  <tr key={j.id} className="border-t border-gray-100">
-                    <td className="py-3 font-semibold text-[#0f172a]">
-                      {(j.firstName || '') + ' ' + (j.lastName || '')}
-                    </td>
-                    <td className="py-3 text-[#334155]">{j.email}</td>
-                    <td className="py-3">
+                  <tr key={j.id} className="border-t border-gray-100 bg-white hover:bg-gray-50">
+                      <td className="py-4 pl-6 font-semibold text-[#0f172a]">
+                        <div className="flex items-center gap-4">
+                          <div className="h-9 w-9 rounded-full bg-gray-100 flex items-center justify-center text-sm font-semibold text-gray-700">
+                            {((j.firstName || j.email || '').charAt(0) || 'J').toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="font-semibold">{(j.firstName || '') + ' ' + (j.lastName || '')}</div>
+                            <div className="text-xs text-[#94a3b8]">Added {new Date(j.dateAdded).toLocaleDateString()}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-4 text-[#334155]">{j.email}</td>
+                      <td className="py-4">
                       <span
                         className={`px-2 py-1 rounded-full text-xs font-semibold ${
                           j.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
@@ -233,35 +320,10 @@ export default function AdminJudgesPage() {
                         {j.isActive ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="py-3">{j.assignmentLoad}</td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          onClick={() => toggleActive(j.id, j.isActive)}
-                          className="px-3 py-1 rounded-lg border border-gray-300 hover:bg-gray-50"
-                        >
-                          {j.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                        <button
-                          onClick={() => resetPassword(j.id)}
-                          className="px-3 py-1 rounded-lg bg-[#5425FF] text-white hover:bg-[#4319CC]"
-                        >
-                          Reset Password
-                        </button>
-                        <button
-                          onClick={() => deleteJudge(j.id, 'soft')}
-                          className="px-3 py-1 rounded-lg bg-yellow-100 text-yellow-800 hover:bg-yellow-200"
-                        >
-                          Soft Delete
-                        </button>
-                        <button
-                          onClick={() => deleteJudge(j.id, 'hard')}
-                          className="px-3 py-1 rounded-lg bg-red-100 text-red-800 hover:bg-red-200"
-                        >
-                          Hard Delete
-                        </button>
-                      </div>
-                    </td>
+                      <td className="py-4">{j.assignmentLoad}</td>
+                      <td className="py-4 text-center">
+                        <RowActions j={j} />
+                      </td>
                   </tr>
                 ))}
                 {judges.length === 0 && (

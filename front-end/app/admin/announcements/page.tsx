@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Megaphone, Send, Clock, Users, Calendar, AlertCircle, CheckCircle2, History } from 'lucide-react';
 import { adminCreateAnnouncement, adminGetAnnouncements, adminScheduleAnnouncement, adminSendAnnouncementNow } from '@/lib/api';
 
 export default function AdminAnnouncementsPage() {
@@ -98,8 +99,8 @@ export default function AdminAnnouncementsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-silkscreen text-[#0f172a]">Announcements</h1>
-        <p className="text-[#64748b] font-figtree mt-1">Create, schedule, and send announcements.</p>
+        <h1 className="text-3xl font-silkscreen text-[#0f172a]">BROADCAST CENTER</h1>
+        <p className="text-[#64748b] font-figtree mt-1">Send announcements to participants, judges, or specific hackathon groups.</p>
       </div>
 
       {(error || message) && (
@@ -108,16 +109,24 @@ export default function AdminAnnouncementsPage() {
             error ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'
           }`}
         >
-          <span className="material-symbols-rounded">{error ? 'error' : 'check_circle'}</span>
+          {error ? <AlertCircle size={18} className="text-red-600" /> : <CheckCircle2 size={18} className="text-green-600" />}
           {error || message}
         </div>
       )}
 
-      {/* Create */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+      {/* Create + History in 2-column layout */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="md:col-span-2">
+          {/* Compose */}
+          <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h2 className="text-xl font-silkscreen text-[#5425FF] mb-4 flex items-center gap-2">
-          <span className="material-symbols-rounded">add</span>
-          Create Announcement
+          <div className="w-10 h-10 bg-[#5425FF]/10 text-[#5425FF] rounded-xl flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M3 11v2a2 2 0 0 0 2 2h3l7 4V7L8 9H5a2 2 0 0 0-2 2z" />
+              <path d="M19 13a4 4 0 0 0-1-2.82" />
+            </svg>
+          </div>
+          Compose Message
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <input
@@ -165,21 +174,29 @@ export default function AdminAnnouncementsPage() {
             />
           </div>
         </div>
-        <button
-          disabled={creating}
-          onClick={create}
-          className="mt-4 px-5 py-3 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50"
-        >
-          {creating ? 'Creating...' : 'Create'}
-        </button>
-      </div>
-
-      {/* List */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+            <button
+              disabled={creating}
+              onClick={create}
+              className="mt-4 px-5 py-3 rounded-xl bg-black text-white font-figtree font-semibold hover:bg-gray-900 disabled:opacity-50 flex items-center gap-2"
+            >
+              {creating ? (
+                'Creating...'
+              ) : (
+                <>
+                  <Send size={18} />
+                  Broadcast
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+        <div className="md:col-span-1">
+          {/* Recent History (right column) */}
+          <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-silkscreen text-[#5425FF] flex items-center gap-2">
-            <span className="material-symbols-rounded">list</span>
-            History
+            <History size={20} className="text-gray-400" />
+            Recent History
           </h2>
           <button
             onClick={load}
@@ -209,7 +226,7 @@ export default function AdminAnnouncementsPage() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => sendNow(a.id)}
-                      className="px-3 py-1 rounded-lg bg-[#5425FF] text-white text-xs font-figtree font-semibold hover:bg-[#4319CC]"
+                      className="px-3 py-1 rounded-lg bg-black text-white text-xs font-figtree font-semibold hover:bg-gray-900"
                     >
                       Send Now
                     </button>
@@ -247,13 +264,15 @@ export default function AdminAnnouncementsPage() {
               <button
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={page >= totalPages}
-                className="px-4 py-2 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-black text-white font-figtree font-semibold hover:bg-gray-900 disabled:opacity-50"
               >
                 Next
               </button>
             </div>
           </div>
         )}
+        </div>
+      </div>
       </div>
     </div>
   );

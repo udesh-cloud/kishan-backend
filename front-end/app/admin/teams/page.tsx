@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
-import { adminGetTeams } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import { adminGetTeams, getEventInfo } from '@/lib/api';
+import { useHackathon } from '@/lib/HackathonContext';
 
 type TeamRow = {
   id: string;
@@ -18,8 +20,11 @@ export default function AdminTeamsPage() {
   const [error, setError] = useState<string | null>(null);
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const [limit] = useState(6);
   const [totalCount, setTotalCount] = useState(0);
+  const { activeHackathonId } = useHackathon();
+  const [maxTeamSize, setMaxTeamSize] = useState<number>(4);
+  const router = useRouter();
 
   const [status, setStatus] = useState<string>('');
   const [search, setSearch] = useState<string>('');
@@ -42,9 +47,32 @@ export default function AdminTeamsPage() {
   };
 
   useEffect(() => {
+    // fetch hackathon event info to get max team size for display
+    const loadEvent = async () => {
+      try {
+        const ev = await getEventInfo();
+        const m = ev?.eventInfo?.max_team_size;
+        if (m) setMaxTeamSize(Number(m));
+      } catch (e) {
+        // keep default
+      }
+    };
+
+    loadEvent();
+  }, [activeHackathonId]);
+
+  useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, limit, status, search]);
+
+  const stats = useMemo(() => {
+    const total = teams.length;
+    const verified = teams.filter((t) => (t.verificationStatus || '').toLowerCase() === 'verified').length;
+    const pending = teams.filter((t) => (t.verificationStatus || '').toLowerCase() === 'pending').length;
+    const rejected = teams.filter((t) => (t.verificationStatus || '').toLowerCase() === 'rejected' || (t.verificationStatus || '').toLowerCase() === 'revoke').length;
+    return { total, verified, pending, rejected };
+  }, [teams]);
 
   return (
     <div className="space-y-6">
@@ -55,57 +83,24 @@ export default function AdminTeamsPage() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Status</label>
-            <select
-              value={status}
-              onChange={(e) => {
-                setPage(1);
-                setStatus(e.target.value);
-              }}
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
-            >
-              <option value="">All</option>
-              <option value="verified">Verified</option>
-              <option value="pending">Pending</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Search by team name</label>
-            <div className="flex gap-2">
-              <input
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Type part of team name..."
-                className="flex-1 px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
-              />
-              <button
-                onClick={() => {
-                  setPage(1);
-                  setSearch(searchInput.trim());
-                }}
-                className="px-5 py-3 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC]"
-              >
-                Search
-              </button>
-              <button
-                onClick={() => {
-                  setPage(1);
-                  setSearchInput('');
-                  setSearch('');
-                }}
-                className="px-5 py-3 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
-              >
-                Clear
-              </button>
+      {/* Top stat cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {[
+          { label: 'Total Teams', value: stats.total, color: '#5425FF', icon: 'groups', bgGradient: 'from-slate-200 to-white' },
+          { label: 'Verified', value: stats.verified, color: '#10B981', icon: 'task_alt', bgGradient: 'from-emerald-200 to-white' },
+          { label: 'Rejected', value: stats.rejected, color: '#EF4444', icon: 'cancel', bgGradient: 'from-red-200 to-white' },
+          { label: 'Pending', value: stats.pending, color: '#F59E0B', icon: 'pending', bgGradient: 'from-amber-200 to-white' },
+        ].map((c) => (
+          <div key={c.label} className={`bg-gradient-to-br ${c.bgGradient} rounded-2xl p-4 shadow-sm border border-gray-100 hover:border-[#5425FF]/30 hover:shadow-md transition-all duration-200`}>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-rounded text-lg" style={{ color: c.color }}>{c.icon}</span>
+              <p className="text-sm font-figtree text-[#64748b]">{c.label}</p>
             </div>
+            <p className="text-2xl font-semibold" style={{ color: c.color }}>
+              {c.value}
+            </p>
           </div>
-        </div>
+        ))}
       </div>
 
       {error && (
@@ -117,17 +112,60 @@ export default function AdminTeamsPage() {
 
       {/* Table */}
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-silkscreen text-[#5425FF] flex items-center gap-2">
-            <span className="material-symbols-rounded">list</span>
-            Teams List
-          </h2>
-          <button
-            onClick={load}
-            className="px-4 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
-          >
-            Refresh
-          </button>
+          <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-silkscreen text-[#5425FF]">Teams List</h2>
+
+          <div className="flex items-center gap-3">
+            <select
+              value={status}
+              onChange={(e) => {
+                setPage(1);
+                setStatus(e.target.value);
+              }}
+              className="w-40 px-3 py-2 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+            >
+              <option value="">All</option>
+              <option value="verified">Verified</option>
+              <option value="pending">Pending</option>
+              <option value="rejected">Rejected</option>
+            </select>
+
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search team..."
+              className="w-64 px-3 py-2 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF]"
+            />
+
+            <button
+              onClick={() => {
+                setPage(1);
+                setSearch(searchInput.trim());
+              }}
+              className="px-4 py-2 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC]"
+            >
+              Search
+            </button>
+
+            <button
+              onClick={() => {
+                setPage(1);
+                setSearchInput('');
+                setSearch('');
+              }}
+              className="px-3 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
+            >
+              Clear
+            </button>
+
+            <button
+              onClick={load}
+              aria-label="Refresh teams"
+              className="px-3 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50"
+            >
+              <span className="material-symbols-rounded">refresh</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -139,34 +177,81 @@ export default function AdminTeamsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm font-figtree">
               <thead>
-                <tr className="text-left text-[#64748b]">
-                  <th className="py-2">Team</th>
-                  <th className="py-2">Leader</th>
-                  <th className="py-2">Members</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Created</th>
+                <tr className="text-left text-[#64748b] bg-gray-50">
+                  <th className="py-4 pl-6">Team</th>
+                  <th className="py-4">Leader</th>
+                  <th className="py-4">Members</th>
+                  <th className="py-4">Status</th>
+                  <th className="py-4">Created</th>
                 </tr>
               </thead>
               <tbody>
-                {teams.map((t) => (
-                  <tr key={t.id} className="border-t border-gray-100">
-                    <td className="py-3 font-semibold text-[#0f172a]">
-                      <Link href={`/admin/teams/${t.id}`} className="hover:underline text-[#5425FF]">
-                        {t.name}
-                      </Link>
-                    </td>
-                    <td className="py-3 text-[#334155]">{t.leaderName || '—'}</td>
-                    <td className="py-3">{t.memberCount ?? '—'}</td>
-                    <td className="py-3">
-                      <span className="px-2 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 capitalize">
-                        {t.verificationStatus || 'unknown'}
+                {teams.map((t) => {
+                  const members = Number(t.memberCount ?? 0);
+                  const belowMin = members < 2; // backend enforces min 2
+                  const status = (t.verificationStatus || '').toLowerCase();
+
+                  const renderStatus = (s: string) => {
+                    if (s === 'verified' || s === 'approved')
+                      return (
+                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                          <span className="material-symbols-rounded text-emerald-600">check_circle</span>
+                          Verified
+                        </span>
+                      );
+                    if (s === 'pending')
+                      return (
+                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                          <span className="material-symbols-rounded text-amber-600">schedule</span>
+                          Pending
+                        </span>
+                      );
+                    if (s === 'rejected' || s === 'revoke')
+                      return (
+                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                          <span className="material-symbols-rounded text-red-600">cancel</span>
+                          Rejected
+                        </span>
+                      );
+                    return (
+                      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
+                        <span className="material-symbols-rounded text-gray-600">help</span>
+                        Unknown
                       </span>
-                    </td>
-                    <td className="py-3 text-[#334155]">
-                      {t.dateCreated ? new Date(t.dateCreated).toLocaleDateString() : '—'}
-                    </td>
-                  </tr>
-                ))}
+                    );
+                  };
+
+                  return (
+                    <tr
+                      key={t.id}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') router.push(`/admin/teams/${t.id}`);
+                      }}
+                      onClick={() => router.push(`/admin/teams/${t.id}`)}
+                      className="border-t border-gray-100 bg-white hover:bg-gray-50 cursor-pointer"
+                    >
+                      <td className="py-5 pl-6 font-semibold text-[#0f172a]">
+                        <Link href={`/admin/teams/${t.id}`} className="hover:underline text-[#5425FF]">
+                          {t.name}
+                        </Link>
+                      </td>
+                      <td className="py-5 text-[#334155]">{t.leaderName || '—'}</td>
+                      <td className="py-5">
+                        <span className={"font-semibold " + (belowMin ? 'text-red-600' : 'text-[#0f172a]')}>
+                          {members} / {maxTeamSize}
+                        </span>
+                        {belowMin && <span className="ml-3 inline-block text-xs text-red-600">Below min</span>}
+                      </td>
+                      <td className="py-5">{renderStatus(status)}</td>
+                      <td className="py-5 text-[#334155]">
+                        {t.dateCreated ? new Date(t.dateCreated).toLocaleDateString() : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+
                 {teams.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-6 text-center text-[#94a3b8]">

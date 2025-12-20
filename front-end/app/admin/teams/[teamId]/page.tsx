@@ -1,12 +1,14 @@
-'use client';
+"use client";
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { adminGetTeam, adminUpdateTeam, adminVerifyTeam } from '@/lib/api';
+import { Edit } from 'lucide-react';
 
 export default function AdminTeamDetailPage() {
   const params = useParams();
   const teamId = params?.teamId as string;
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,9 +90,23 @@ export default function AdminTeamDetailPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-start justify-between">
+        <div>
+          <button
+            onClick={() => router.back()}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-[#0f172a] hover:bg-gray-50"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+            Back
+          </button>
+        </div>
+      </div>
+
       <div>
         <h1 className="text-3xl font-silkscreen text-[#0f172a]">Team Profile</h1>
-        <p className="text-[#64748b] font-figtree mt-1">360° view: members, submissions, judges, and evaluations.</p>
+        <p className="text-[#64748b] font-figtree mt-1">members, submissions, judges, and evaluations.</p>
       </div>
 
       {(error || message) && (
@@ -177,10 +193,12 @@ export default function AdminTeamDetailPage() {
 
         {/* Admin edit */}
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h3 className="text-lg font-silkscreen text-[#5425FF] mb-4 flex items-center gap-2">
-            <span className="material-symbols-rounded">edit</span>
-            Admin Edit
-          </h3>
+          <h3 className="text-lg font-silkscreen text-[#5425FF] mb-4 flex items-center gap-3">
+              <span className="p-1.5 rounded-md border border-gray-200 inline-flex items-center justify-center">
+                <Edit className="h-4 w-4 text-[#5425FF]" />
+              </span>
+              Admin Edit
+            </h3>
           <div className="space-y-3">
             <div>
               <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Team Name</label>

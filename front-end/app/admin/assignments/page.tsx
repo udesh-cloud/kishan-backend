@@ -28,7 +28,10 @@ export default function AdminAssignmentsPage() {
   // NOTE: Reassign will be shown as an inline tab instead of a modal
   
   // Tab state for assignment methods (includes reassign & autobalance)
-  const [activeTab, setActiveTab] = useState<'manual' | 'csv' | 'bulk-select' | 'reassign' | 'autobalance'>('manual');
+  const [activeTab, setActiveTab] = useState<'manual' | 'csv' | 'bulk-select' | 'reassign' | 'autobalance' | null>(null);
+  
+  // Dropdown open state for Assign button
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   
   // CSV import state
   const [csvFile, setCsvFile] = useState<File | null>(null);
@@ -75,7 +78,7 @@ export default function AdminAssignmentsPage() {
 
   // Ensure manual tab is active on client mount (avoid SSR/hydration showing wrong tab)
   useEffect(() => {
-    setActiveTab('manual');
+    // Keep null initially so dropdown shows "Select an option"
   }, []);
 
   const totals = useMemo(() => {
@@ -406,13 +409,16 @@ export default function AdminAssignmentsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {[
-          { label: 'Judges', value: totals.totalJudges, color: '#5425FF' },
-          { label: 'Total Assigned', value: totals.totalAssigned, color: '#3B82F6' },
-          { label: 'Completed', value: totals.totalCompleted, color: '#10B981' },
-          { label: 'Pending', value: totals.totalPending, color: '#F59E0B' },
+          { label: 'Judges', value: totals.totalJudges, color: '#5425FF', icon: 'gavel', bgGradient: 'from-slate-200 to-white' },
+          { label: 'Total Assigned', value: totals.totalAssigned, color: '#3B82F6', icon: 'assignment', bgGradient: 'from-blue-200 to-white' },
+          { label: 'Completed', value: totals.totalCompleted, color: '#10B981', icon: 'check_circle', bgGradient: 'from-emerald-200 to-white' },
+          { label: 'Pending', value: totals.totalPending, color: '#F59E0B', icon: 'pending', bgGradient: 'from-orange-200 to-white' },
         ].map((c) => (
-          <div key={c.label} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
-            <p className="text-sm font-figtree text-[#64748b]">{c.label}</p>
+          <div key={c.label} className={`bg-gradient-to-br ${c.bgGradient} rounded-2xl p-4 shadow-sm border border-gray-100 hover:border-[#5425FF]/30 hover:shadow-md transition-all duration-200`}>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-rounded text-lg" style={{ color: c.color }}>{c.icon}</span>
+              <p className="text-sm font-figtree text-[#64748b]">{c.label}</p>
+            </div>
             <p className="text-2xl font-semibold" style={{ color: c.color }}>
               {c.value}
             </p>
@@ -423,7 +429,7 @@ export default function AdminAssignmentsPage() {
       {(error || message) && (
         <div
           className={`px-4 py-3 rounded-xl font-figtree flex items-center gap-2 border ${
-            error ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'
+            error ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
           }`}
         >
           <span className="material-symbols-rounded">{error ? 'error' : 'check_circle'}</span>
@@ -431,347 +437,306 @@ export default function AdminAssignmentsPage() {
         </div>
       )}
 
-      {/* Assignment Methods - Tabbed Interface */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        {/* Tab Headers */}
-        <div className="flex border-b border-gray-200 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('manual')}
-            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
-              activeTab === 'manual'
-                ? 'bg-[#7B61FF] text-white'
-                : 'bg-white text-[#64748b] hover:bg-gray-50'
-            }`}
-          >
-            <span className="material-symbols-rounded text-xl">touch_app</span>
-            Manual
-          </button>
-          <button
-            onClick={() => setActiveTab('csv')}
-            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
-              activeTab === 'csv'
-                ? 'bg-[#7B61FF] text-white'
-                : 'bg-white text-[#64748b] hover:bg-gray-50'
-            }`}
-          >
-            <span className="material-symbols-rounded text-xl">upload_file</span>
-            CSV Import
-          </button>
-          <button
-            onClick={() => setActiveTab('bulk-select')}
-            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
-              activeTab === 'bulk-select'
-                ? 'bg-[#7B61FF] text-white'
-                : 'bg-white text-[#64748b] hover:bg-gray-50'
-            }`}
-          >
-            <span className="material-symbols-rounded text-xl">checklist</span>
-            Bulk Multi-Select
-          </button>
+      {/* 2-Column Layout: Matrix (left) + Assign (right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        {/* LEFT: Assignment Matrix */}
+        <div className="lg:col-span-2 bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xl font-silkscreen text-[#5425FF] flex items-center gap-2">
+              <span className="material-symbols-rounded">grid_view</span>
+              Assignment Matrix
+            </h2>
+            <button
+              onClick={load}
+              aria-label="Refresh"
+              className="p-2 rounded-xl border border-gray-200 text-[#64748b] hover:bg-gray-50 hover:text-[#0f172a] transition-colors"
+            >
+              <span className="material-symbols-rounded">refresh</span>
+            </button>
+          </div>
 
-          <button
-            onClick={() => setActiveTab('reassign')}
-            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
-              activeTab === 'reassign'
-                ? 'bg-[#7B61FF] text-white'
-                : 'bg-white text-[#64748b] hover:bg-gray-50'
-            }`}
-          >
-            <span className="material-symbols-rounded text-xl">swap_horiz</span>
-            Reassign Team
-          </button>
-
-          <button
-            onClick={() => setActiveTab('autobalance')}
-            className={`flex-1 min-w-[160px] px-6 py-3 font-figtree font-semibold text-base transition-colors flex items-center justify-center gap-2 ${
-              activeTab === 'autobalance'
-                ? 'bg-[#7B61FF] text-white'
-                : 'bg-white text-[#64748b] hover:bg-gray-50'
-            }`}
-          >
-            <span className="material-symbols-rounded text-xl">balance</span>
-            Auto-Balance
-          </button>
+          {loading ? (
+            <div className="py-16 flex flex-col items-center justify-center text-[#5425FF] font-figtree">
+              <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#5425FF]" />
+              <span className="mt-3 text-[#64748b]">Loading assignments...</span>
+            </div>
+          ) : matrix.length === 0 ? (
+            <div className="text-center py-16">
+              <span className="material-symbols-rounded text-6xl text-gray-200 mb-4 block">assignment_late</span>
+              <p className="text-lg text-[#94a3b8] font-figtree">No judges found</p>
+              <p className="text-sm text-[#cbd5e1] font-figtree mt-1">Create judge accounts to get started</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {matrix.map((j: any) => (
+                <div
+                  key={j.judgeId}
+                  className="bg-gradient-to-br from-slate-50 to-white rounded-xl p-5 border border-gray-100 hover:border-[#5425FF]/30 hover:shadow-md transition-all duration-200"
+                >
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#5425FF] to-[#7B61FF] flex items-center justify-center text-white font-semibold text-sm">
+                      {(j.judgeName || j.judgeEmail || 'J').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-figtree font-semibold text-[#0f172a] truncate">
+                        {j.judgeName || j.judgeEmail || j.judgeId}
+                      </p>
+                      <p className="text-xs text-[#64748b] font-figtree flex items-center gap-1">
+                        <span className="material-symbols-rounded text-xs">assignment</span>
+                        {j.totalLoad || 0} teams assigned
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(j.teamsAssigned || []).map((t: any) => (
+                      <span
+                        key={t.teamId}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#5425FF]/20 text-[#0f172a] text-sm font-figtree shadow-sm"
+                      >
+                        <span className="material-symbols-rounded text-sm text-[#5425FF]">groups</span>
+                        {t.teamName || t.teamId}
+                      </span>
+                    ))}
+                    {(j.teamsAssigned || []).length === 0 && (
+                      <span className="text-sm text-[#94a3b8] font-figtree italic">No teams assigned</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Tab Content */}
-        <div className="p-6">
-          {/* Manual Assignment Tab */}
-          {activeTab === 'manual' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
-                  <span className="material-symbols-rounded">assignment_add</span>
-                  Create New Assignments
-                </h2>
-                <p className="text-sm text-[#64748b] font-figtree">
-                  Select judges and teams from the dropdowns below to create assignments
-                </p>
-              </div>
+        {/* RIGHT: Assign Card with Dropdown */}
+        <div className="lg:col-span-1 bg-white rounded-2xl p-6 shadow-sm border border-gray-100 h-fit">
+          <h2 className="text-xl font-silkscreen text-[#0f172a] mb-4 flex items-center gap-2">
+            <span className="material-symbols-rounded text-[#5425FF]">add_circle</span>
+            Assign
+          </h2>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Custom Dropdown */}
+          <div className="relative mb-6">
+            <button
+              onClick={() => setDropdownOpen(!dropdownOpen)}
+              className="w-full px-4 py-3 rounded-xl border-2 border-[#5425FF] bg-white text-[#0f172a] font-figtree font-semibold flex items-center justify-between hover:bg-[#5425FF]/5 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                {activeTab === 'manual' && <><span className="material-symbols-rounded text-emerald-500">touch_app</span> Manual</>}
+                {activeTab === 'csv' && <><span className="material-symbols-rounded text-blue-500">upload_file</span> CSV Import</>}
+                {activeTab === 'bulk-select' && <><span className="material-symbols-rounded text-purple-500">checklist</span> Bulk Multi-Select</>}
+                {activeTab === 'reassign' && <><span className="material-symbols-rounded text-orange-500">swap_horiz</span> Reassign Team</>}
+                {activeTab === 'autobalance' && <><span className="material-symbols-rounded text-amber-500">balance</span> Auto-Balance</>}
+                {!activeTab && <><span className="material-symbols-rounded text-gray-400">apps</span> Select Method</>}
+              </span>
+              <span className={`material-symbols-rounded transition-transform ${dropdownOpen ? 'rotate-180' : ''}`}>expand_more</span>
+            </button>
+
+            {dropdownOpen && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-200 rounded-xl shadow-lg z-20 overflow-hidden">
+                {[
+                  { key: 'manual', label: 'Manual', icon: 'touch_app', color: 'text-emerald-500', bg: 'hover:bg-emerald-50' },
+                  { key: 'csv', label: 'CSV Import', icon: 'upload_file', color: 'text-blue-500', bg: 'hover:bg-blue-50' },
+                  { key: 'bulk-select', label: 'Bulk Multi-Select', icon: 'checklist', color: 'text-purple-500', bg: 'hover:bg-purple-50' },
+                  { key: 'reassign', label: 'Reassign Team', icon: 'swap_horiz', color: 'text-orange-500', bg: 'hover:bg-orange-50' },
+                  { key: 'autobalance', label: 'Auto-Balance', icon: 'balance', color: 'text-amber-500', bg: 'hover:bg-amber-50' },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    onClick={() => {
+                      setActiveTab(opt.key as any);
+                      setDropdownOpen(false);
+                    }}
+                    className={`w-full px-4 py-3 flex items-center gap-3 font-figtree text-left ${opt.bg} transition-colors ${activeTab === opt.key ? 'bg-gray-50' : ''}`}
+                  >
+                    <span className={`material-symbols-rounded ${opt.color}`}>{opt.icon}</span>
+                    <span className="text-[#0f172a]">{opt.label}</span>
+                    {activeTab === opt.key && <span className="material-symbols-rounded text-[#5425FF] ml-auto">check</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Form Content Based on Selection */}
+          {!activeTab && (
+            <div className="text-center py-8">
+              <span className="material-symbols-rounded text-5xl text-gray-200 mb-3 block">assignment_add</span>
+              <p className="text-sm text-[#94a3b8] font-figtree">Select a method above to create assignments</p>
+            </div>
+          )}
+
+          {/* Manual Assignment */}
+          {activeTab === 'manual' && (
+            <div className="space-y-4">
+              <p className="text-sm text-[#64748b] font-figtree">Select judge and team to create assignment</p>
+
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
-                    Select Judge
-                  </label>
+                  <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">Judge</label>
                   <select
                     value={selectedJudge}
                     onChange={(e) => setSelectedJudge(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF] bg-white"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-[#5425FF] focus:border-transparent bg-white"
                     disabled={loadingData}
                   >
-                    <option value="">-- Choose a Judge --</option>
+                    <option value="">-- Choose Judge --</option>
                     {judges.map((judge) => (
                       <option key={judge.id} value={judge.id}>
-                        {judge.firstName} {judge.lastName} ({judge.email})
+                        {judge.firstName} {judge.lastName}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
-                    Select Team
-                  </label>
+                  <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">Team</label>
                   <select
                     value={selectedTeam}
                     onChange={(e) => setSelectedTeam(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF] bg-white"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-[#5425FF] focus:border-transparent bg-white"
                     disabled={loadingData}
                   >
-                    <option value="">-- Choose a Team --</option>
+                    <option value="">-- Choose Team --</option>
                     {teams.map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.name}
-                      </option>
+                      <option key={team.id} value={team.id}>{team.name}</option>
                     ))}
                   </select>
                 </div>
 
-                <div className="flex items-end">
-                  <button
-                    onClick={addAssignment}
-                    disabled={!selectedJudge || !selectedTeam || loadingData}
-                    className="w-full px-5 py-3 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                  >
-                    <span className="material-symbols-rounded text-sm">add</span>
-                    Add to List
-                  </button>
-                </div>
+                <button
+                  onClick={addAssignment}
+                  disabled={!selectedJudge || !selectedTeam || loadingData}
+                  className="w-full px-4 py-2.5 rounded-lg bg-[#5425FF] text-white font-figtree font-semibold text-sm hover:bg-[#4319CC] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  <span className="material-symbols-rounded text-sm">add</span>
+                  Add to List
+                </button>
               </div>
 
               {/* Assignment List */}
               {assignments.length > 0 && (
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-lg font-figtree font-semibold text-[#0f172a]">
-                      Assignments to Create ({assignments.length})
-                    </h3>
-                    <button
-                      onClick={() => setAssignments([])}
-                      className="text-sm text-red-600 hover:text-red-700 font-figtree font-semibold"
-                    >
-                      Clear All
-                    </button>
+                <div className="mt-4 pt-4 border-t border-gray-100">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-figtree font-semibold text-[#64748b] uppercase tracking-wide">
+                      Queue ({assignments.length})
+                    </span>
+                    <button onClick={() => setAssignments([])} className="text-xs text-red-500 hover:text-red-600 font-figtree">Clear</button>
                   </div>
-                  <div className="border border-gray-200 rounded-xl overflow-hidden">
-                    <table className="w-full">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-4 py-3 text-left text-xs font-figtree font-semibold text-[#64748b] uppercase tracking-wider">
-                            Judge
-                          </th>
-                          <th className="px-4 py-3 text-left text-xs font-figtree font-semibold text-[#64748b] uppercase tracking-wider">
-                            Team
-                          </th>
-                          <th className="px-4 py-3 text-right text-xs font-figtree font-semibold text-[#64748b] uppercase tracking-wider">
-                            Action
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="bg-white divide-y divide-gray-200">
-                        {assignments.map((assignment, index) => (
-                          <tr key={index} className="hover:bg-gray-50">
-                            <td className="px-4 py-3 font-figtree text-sm text-[#0f172a]">
-                              {assignment.judgeName}
-                            </td>
-                            <td className="px-4 py-3 font-figtree text-sm text-[#0f172a]">
-                              {assignment.teamName}
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={() => removeAssignment(index)}
-                                className="text-red-600 hover:text-red-700 font-figtree text-sm font-semibold"
-                              >
-                                Remove
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {assignments.map((a, i) => (
+                      <div key={i} className="flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg text-sm">
+                        <span className="font-figtree text-[#0f172a] truncate flex-1">{a.judgeName} → {a.teamName}</span>
+                        <button onClick={() => removeAssignment(i)} className="text-red-500 hover:text-red-600 ml-2">
+                          <span className="material-symbols-rounded text-sm">close</span>
+                        </button>
+                      </div>
+                    ))}
                   </div>
+                  <button
+                    onClick={createAssignments}
+                    disabled={working || assignments.length === 0}
+                    className="w-full mt-3 px-4 py-3 rounded-lg bg-emerald-500 text-white font-figtree font-semibold hover:bg-emerald-600 disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {working ? (
+                      <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Creating...</>
+                    ) : (
+                      <><span className="material-symbols-rounded text-sm">check_circle</span> Create {assignments.length} Assignment{assignments.length !== 1 ? 's' : ''}</>
+                    )}
+                  </button>
                 </div>
               )}
-
-              <div className="flex gap-3">
-                <button
-                  onClick={createAssignments}
-                  disabled={working || assignments.length === 0}
-                  className="flex-1 px-6 py-4 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50 disabled:cursor-not-allowed text-lg flex items-center justify-center gap-2"
-                >
-                  {working ? (
-                    <>
-                      <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
-                      Creating...
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-rounded">check_circle</span>
-                      Create {assignments.length} Assignment{assignments.length !== 1 ? 's' : ''}
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           )}
 
-          {/* CSV Import Tab */}
+          {/* CSV Import */}
           {activeTab === 'csv' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
-                  <span className="material-symbols-rounded">upload_file</span>
-                  CSV Import
-                </h2>
-                <p className="text-sm text-[#64748b] font-figtree mb-4">
-                  Upload a CSV file with judge emails and team names. The system will automatically match them to the database.
-                </p>
-                <button
-                  onClick={downloadCSVTemplate}
-                  className="text-sm text-[#5425FF] hover:text-[#4319CC] font-figtree font-semibold flex items-center gap-1"
-                >
-                  <span className="material-symbols-rounded text-sm">download</span>
-                  Download CSV Template
-                </button>
-              </div>
+            <div className="space-y-4">
+              <p className="text-sm text-[#64748b] font-figtree">Upload CSV with judge emails and team names</p>
+              
+              <button
+                onClick={downloadCSVTemplate}
+                className="text-xs text-[#5425FF] hover:text-[#4319CC] font-figtree font-semibold flex items-center gap-1"
+              >
+                <span className="material-symbols-rounded text-sm">download</span>
+                Download Template
+              </button>
 
               <div>
-                <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
-                  Upload CSV File
-                </label>
+                <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">CSV File</label>
                 <input
                   type="file"
                   accept=".csv"
                   onChange={handleCSVUpload}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF] file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-[#5425FF] file:text-white file:font-semibold file:cursor-pointer hover:file:bg-[#4319CC]"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-[#5425FF] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-blue-500 file:text-white file:text-xs file:font-semibold file:cursor-pointer hover:file:bg-blue-600"
                 />
-                <p className="text-xs text-[#64748b] font-figtree mt-2">
-                  Expected format: judge_email, team_name
-                </p>
               </div>
 
-              {/* CSV Preview */}
               {csvPreview.length > 0 && (
-                <div>
-                  <h3 className="text-lg font-figtree font-semibold text-[#0f172a] mb-3">
-                    Preview ({csvPreview.length} assignments)
-                  </h3>
-                  <div className="border border-gray-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
-                    <table className="w-full">
-                      <thead className="bg-gray-50 sticky top-0">
-                        <tr>
-                          <th className="px-4 py-3 text-left text-xs font-figtree font-semibold text-[#64748b] uppercase">Judge Email</th>
-                          <th className="px-4 py-3 text-left text-xs font-figtree font-semibold text-[#64748b] uppercase">Team Name</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-200">
-                        {csvPreview.map((item, idx) => (
-                          <tr key={idx} className="hover:bg-gray-50">
-                            <td className="px-4 py-3 text-sm font-figtree text-[#0f172a]">{item.judgeName}</td>
-                            <td className="px-4 py-3 text-sm font-figtree text-[#0f172a]">{item.teamName}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                <div className="bg-gray-50 rounded-lg p-3 max-h-32 overflow-y-auto">
+                  <p className="text-xs font-figtree font-semibold text-[#64748b] mb-2">{csvPreview.length} assignments found</p>
+                  <div className="space-y-1">
+                    {csvPreview.slice(0, 5).map((item, idx) => (
+                      <p key={idx} className="text-xs text-[#0f172a] font-figtree truncate">{item.judgeName} → {item.teamName}</p>
+                    ))}
+                    {csvPreview.length > 5 && <p className="text-xs text-[#94a3b8]">...and {csvPreview.length - 5} more</p>}
                   </div>
                 </div>
               )}
 
-              {/* CSV Errors */}
               {csvErrors.length > 0 && (
-                <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
-                  <p className="text-sm font-figtree font-semibold text-yellow-800 mb-2">Validation Warnings:</p>
-                  <ul className="list-disc list-inside space-y-1">
-                    {csvErrors.map((err, idx) => (
-                      <li key={idx} className="text-sm text-yellow-700 font-figtree">{err}</li>
-                    ))}
-                  </ul>
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                  <p className="text-xs font-figtree font-semibold text-amber-700 mb-1">Warnings:</p>
+                  {csvErrors.slice(0, 3).map((err, idx) => (
+                    <p key={idx} className="text-xs text-amber-600 font-figtree">{err}</p>
+                  ))}
                 </div>
               )}
 
               <button
                 disabled={working || csvPreview.length === 0}
                 onClick={runCSVImport}
-                className="w-full px-6 py-4 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50 text-lg flex items-center justify-center gap-2"
+                className="w-full px-4 py-3 rounded-lg bg-blue-500 text-white font-figtree font-semibold hover:bg-blue-600 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {working ? (
-                  <>
-                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
-                    Processing...
-                  </>
+                  <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Processing...</>
                 ) : (
-                  <>
-                    <span className="material-symbols-rounded">upload</span>
-                    Import {csvPreview.length} Assignment{csvPreview.length !== 1 ? 's' : ''}
-                  </>
+                  <><span className="material-symbols-rounded text-sm">upload</span> Import {csvPreview.length} Assignment{csvPreview.length !== 1 ? 's' : ''}</>
                 )}
               </button>
             </div>
           )}
 
-          {/* Bulk Multi-Select Tab */}
+          {/* Bulk Multi-Select */}
           {activeTab === 'bulk-select' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
-                  <span className="material-symbols-rounded">checklist</span>
-                  Bulk Multi-Select
-                </h2>
-                <p className="text-sm text-[#64748b] font-figtree">
-                  Select one judge and multiple teams to create assignments in bulk
-                </p>
-              </div>
+            <div className="space-y-4">
+              <p className="text-sm text-[#64748b] font-figtree">Select one judge and multiple teams</p>
 
               <div>
-                <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
-                  Select Judge
-                </label>
+                <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">Judge</label>
                 <select
                   value={selectedJudgeForBulk}
                   onChange={(e) => setSelectedJudgeForBulk(e.target.value)}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-[#5425FF] bg-white"
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-[#5425FF] bg-white"
                   disabled={loadingData}
                 >
-                  <option value="">-- Choose a Judge --</option>
+                  <option value="">-- Choose Judge --</option>
                   {judges.map((judge) => (
-                    <option key={judge.id} value={judge.id}>
-                      {judge.firstName} {judge.lastName} ({judge.email})
-                    </option>
+                    <option key={judge.id} value={judge.id}>{judge.firstName} {judge.lastName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">
-                  Select Teams ({selectedTeamsForBulk.length} selected)
+                <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">
+                  Teams ({selectedTeamsForBulk.length} selected)
                 </label>
-                <div className="border border-gray-300 rounded-xl p-4 max-h-96 overflow-y-auto bg-white">
+                <div className="border border-gray-200 rounded-lg p-2 max-h-48 overflow-y-auto bg-white">
                   {teams.length === 0 ? (
-                    <p className="text-sm text-[#94a3b8] font-figtree text-center py-4">No verified teams available</p>
+                    <p className="text-xs text-[#94a3b8] font-figtree text-center py-3">No teams available</p>
                   ) : (
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer border border-transparent hover:border-[#5425FF]">
+                    <div className="space-y-1">
+                      <label className="flex items-center gap-2 p-2 rounded hover:bg-purple-50 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={selectedTeamsForBulk.length === teams.length}
@@ -782,15 +747,12 @@ export default function AdminAssignmentsPage() {
                               setSelectedTeamsForBulk([]);
                             }
                           }}
-                          className="w-5 h-5 text-[#5425FF] rounded focus:ring-[#5425FF]"
+                          className="w-4 h-4 text-purple-500 rounded focus:ring-purple-500"
                         />
-                        <span className="font-figtree font-semibold text-[#5425FF]">Select All</span>
+                        <span className="font-figtree font-semibold text-xs text-purple-600">Select All</span>
                       </label>
                       {teams.map((team) => (
-                        <label
-                          key={team.id}
-                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer border border-transparent hover:border-gray-300"
-                        >
+                        <label key={team.id} className="flex items-center gap-2 p-2 rounded hover:bg-gray-50 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={selectedTeamsForBulk.includes(team.id)}
@@ -801,7 +763,7 @@ export default function AdminAssignmentsPage() {
                                 setSelectedTeamsForBulk(selectedTeamsForBulk.filter(id => id !== team.id));
                               }
                             }}
-                            className="w-5 h-5 text-[#5425FF] rounded focus:ring-[#5425FF]"
+                            className="w-4 h-4 text-purple-500 rounded focus:ring-purple-500"
                           />
                           <span className="font-figtree text-sm text-[#0f172a]">{team.name}</span>
                         </label>
@@ -814,41 +776,29 @@ export default function AdminAssignmentsPage() {
               <button
                 disabled={working || !selectedJudgeForBulk || selectedTeamsForBulk.length === 0}
                 onClick={runBulkMultiSelect}
-                className="w-full px-6 py-4 rounded-xl bg-[#5425FF] text-white font-figtree font-semibold hover:bg-[#4319CC] disabled:opacity-50 text-lg flex items-center justify-center gap-2"
+                className="w-full px-4 py-3 rounded-lg bg-purple-500 text-white font-figtree font-semibold hover:bg-purple-600 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {working ? (
-                  <>
-                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
-                    Creating...
-                  </>
+                  <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Creating...</>
                 ) : (
-                  <>
-                    <span className="material-symbols-rounded">check_circle</span>
-                    Assign {selectedTeamsForBulk.length} Team{selectedTeamsForBulk.length !== 1 ? 's' : ''}
-                  </>
+                  <><span className="material-symbols-rounded text-sm">check_circle</span> Assign {selectedTeamsForBulk.length} Team{selectedTeamsForBulk.length !== 1 ? 's' : ''}</>
                 )}
               </button>
             </div>
           )}
 
-          {/* Reassign Tab (inline) */}
+          {/* Reassign Team */}
           {activeTab === 'reassign' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
-                  <span className="material-symbols-rounded">swap_horiz</span>
-                  Reassign Team
-                </h2>
-                <p className="text-sm text-[#64748b] font-figtree">Move a team from one judge to another.</p>
-              </div>
+            <div className="space-y-4">
+              <p className="text-sm text-[#64748b] font-figtree">Move a team from one judge to another</p>
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Team</label>
+                  <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">Team</label>
                   <select
                     value={reassignForm.teamId}
                     onChange={(e) => setReassignForm((p) => ({ ...p, teamId: e.target.value }))}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 bg-white"
                   >
                     <option value="">-- Select Team --</option>
                     {teams.map((team) => (
@@ -857,32 +807,28 @@ export default function AdminAssignmentsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">Current Judge</label>
+                  <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">Current Judge</label>
                   <select
                     value={reassignForm.oldJudgeId}
                     onChange={(e) => setReassignForm((p) => ({ ...p, oldJudgeId: e.target.value }))}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 bg-white"
                   >
-                    <option value="">-- Select Current Judge --</option>
+                    <option value="">-- Current Judge --</option>
                     {judges.map((judge) => (
-                      <option key={judge.id} value={judge.id}>
-                        {judge.firstName} {judge.lastName}
-                      </option>
+                      <option key={judge.id} value={judge.id}>{judge.firstName} {judge.lastName}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-figtree font-semibold text-[#0f172a] mb-2">New Judge</label>
+                  <label className="block text-xs font-figtree font-semibold text-[#64748b] mb-1.5 uppercase tracking-wide">New Judge</label>
                   <select
                     value={reassignForm.newJudgeId}
                     onChange={(e) => setReassignForm((p) => ({ ...p, newJudgeId: e.target.value }))}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl font-figtree focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg font-figtree text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 bg-white"
                   >
-                    <option value="">-- Select New Judge --</option>
+                    <option value="">-- New Judge --</option>
                     {judges.map((judge) => (
-                      <option key={judge.id} value={judge.id}>
-                        {judge.firstName} {judge.lastName}
-                      </option>
+                      <option key={judge.id} value={judge.id}>{judge.firstName} {judge.lastName}</option>
                     ))}
                   </select>
                 </div>
@@ -891,119 +837,47 @@ export default function AdminAssignmentsPage() {
               <button
                 disabled={working}
                 onClick={runReassign}
-                className="mt-2 w-full px-5 py-3 rounded-xl bg-blue-500 text-white font-figtree font-semibold hover:bg-blue-600 disabled:opacity-50"
+                className="w-full px-4 py-3 rounded-lg bg-orange-500 text-white font-figtree font-semibold hover:bg-orange-600 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {working ? (
-                  <>
-                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white inline-block mr-2" />
-                    Working...
-                  </>
+                  <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Working...</>
                 ) : (
-                  'Reassign Team'
+                  <><span className="material-symbols-rounded text-sm">swap_horiz</span> Reassign Team</>
                 )}
               </button>
             </div>
           )}
 
-          {/* Auto-Balance Tab (inline) */}
+          {/* Auto-Balance */}
           {activeTab === 'autobalance' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-silkscreen text-[#5425FF] mb-2 flex items-center gap-2">
-                  <span className="material-symbols-rounded">balance</span>
-                  Auto-Balance
-                </h2>
-                <p className="text-sm text-[#64748b] font-figtree">Automatically redistribute assignments to balance judge workloads.</p>
+            <div className="space-y-4">
+              <p className="text-sm text-[#64748b] font-figtree">Automatically redistribute to balance workloads</p>
+              
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-rounded text-amber-500">info</span>
+                  <div>
+                    <p className="text-sm font-figtree font-semibold text-amber-800">How it works</p>
+                    <p className="text-xs text-amber-700 font-figtree mt-1">This will analyze current assignments and redistribute teams to ensure each judge has a similar workload.</p>
+                  </div>
+                </div>
               </div>
-              <div>
-                <button
-                  onClick={runAutoBalance}
-                  disabled={working}
-                  className="px-6 py-4 rounded-xl border-2 border-yellow-500 text-yellow-600 font-figtree font-semibold hover:bg-yellow-500 hover:text-white transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  {working ? (
-                    <>
-                      <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-yellow-600 inline-block mr-2" />
-                      Working...
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-rounded">balance</span>
-                      Run Auto-Balance
-                    </>
-                  )}
-                </button>
-              </div>
+              
+              <button
+                onClick={runAutoBalance}
+                disabled={working}
+                className="w-full px-4 py-3 rounded-lg bg-amber-500 text-white font-figtree font-semibold hover:bg-amber-600 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {working ? (
+                  <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Balancing...</>
+                ) : (
+                  <><span className="material-symbols-rounded text-sm">balance</span> Run Auto-Balance</>
+                )}
+              </button>
             </div>
           )}
 
         </div>
-      </div>
-
-      
-
-      {/* Assignment Matrix */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-2xl font-silkscreen text-[#5425FF] flex items-center gap-2">
-            <span className="material-symbols-rounded">grid_view</span>
-            Assignment Matrix
-          </h2>
-          <button
-            onClick={load}
-            className="px-4 py-2 rounded-xl border border-gray-300 text-[#0f172a] font-figtree font-semibold hover:bg-gray-50 flex items-center gap-2"
-          >
-            <span className="material-symbols-rounded text-sm">refresh</span>
-            Refresh
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="py-10 flex items-center justify-center text-[#5425FF] font-figtree">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#5425FF]" />
-            <span className="ml-3">Loading...</span>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {matrix.map((j: any) => (
-              <div key={j.judgeId} className="border border-gray-200 rounded-2xl p-4 hover:border-[#5425FF] transition-colors">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="font-figtree font-semibold text-[#0f172a] text-lg">
-                      {j.judgeName || j.judgeEmail || j.judgeId}
-                    </p>
-                    <p className="text-sm text-[#64748b] font-figtree mt-1 flex items-center gap-3">
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-rounded text-xs">assignment</span>
-                        Total: <strong>{j.totalLoad || 0}</strong>
-                      </span>
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {(j.teamsAssigned || []).map((t: any) => (
-                    <span
-                      key={t.teamId}
-                      className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 text-gray-800 text-sm font-figtree"
-                    >
-                      <span className="material-symbols-rounded text-xs text-[#5425FF]">group</span>
-                      {t.teamName || t.teamId}
-                    </span>
-                  ))}
-                  {(j.teamsAssigned || []).length === 0 && (
-                    <span className="text-sm text-[#94a3b8] font-figtree italic">No teams assigned yet</span>
-                  )}
-                </div>
-              </div>
-            ))}
-            {matrix.length === 0 && (
-              <div className="text-center py-10">
-                <span className="material-symbols-rounded text-6xl text-gray-300 mb-3">assignment_late</span>
-                <p className="text-lg text-[#94a3b8] font-figtree">No judges found. Create judge accounts first.</p>
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

@@ -92,8 +92,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   ];
 
   return (
-    <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] flex">
-      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col">
+    <div className="min-h-screen bg-[#f8f8ff] text-[#0f172a] admin-hide-success">
+      <style>{`.admin-hide-success [class*="bg-green-50"][class*="text-green-800"]{display:none !important}`}</style>
+      <aside className="w-64 bg-white border-r border-gray-200 px-6 py-8 flex flex-col fixed left-0 top-0 h-screen">
         <div className="text-2xl font-silkscreen text-[#5425FF] mb-6">Admin Portal</div>
         <nav className="flex flex-col gap-2 text-[#475569] font-figtree">
           {/* My Hackathons - Always visible */}
@@ -166,7 +167,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </aside>
 
-      <main className="flex-1 px-8 py-8 overflow-y-auto">{children}</main>
+      <main className="flex-1 px-8 py-8 ml-64 h-screen overflow-auto">{children}</main>
     </div>
   );
 }
